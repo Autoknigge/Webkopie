@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     private Button startBtn, cancelBtn;
     private LinearLayout runTile;
     private TextView runText;
+    private FrameLayout nativeBox;
     private ProgressBar runBar;
     private Crawler crawler;
     private long lastUi;
@@ -243,6 +244,11 @@ public class MainActivity extends Activity {
         runTile.addView(runBar);
         runText = body("");
         runTile.addView(runText);
+        nativeBox = new FrameLayout(this);
+        nativeBox.setVisibility(View.GONE);
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-1, -2);
+        nl.topMargin = dp(8);
+        runTile.addView(nativeBox, nl);
         cancelBtn = smallButton("Abbrechen und bisher Geladenes behalten", 0xFFE9A58F, v -> { if (crawler != null) crawler.cancel(); });
         addRow(runTile, cancelBtn);
         runTile.setVisibility(View.GONE);
@@ -359,6 +365,7 @@ public class MainActivity extends Activity {
         startBtn.setEnabled(false);
         runTile.setVisibility(View.VISIBLE);
         runText.setText("Starte …");
+        Ads.loadNative(this, nativeBox);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         new Thread(() -> {
             c.run(url);
@@ -379,6 +386,7 @@ public class MainActivity extends Activity {
         crawler = null;
         startBtn.setEnabled(true);
         runTile.setVisibility(View.GONE);
+        Ads.clearNative(nativeBox);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (ok) {
             Toast.makeText(this, (c.cancelled() ? "Abgebrochen, bisher Geladenes gespeichert: " : "Fertig: ") + c.files() + " Dateien", Toast.LENGTH_LONG).show();
