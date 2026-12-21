@@ -735,26 +735,32 @@ public class MainActivity extends Activity {
         });
         Ads.showNative(this, adBox);
         new Thread(() -> {
-            int added = 0, skipped = 0;
+            int added = 0, skipped = 0, failed = 0, dirsSeen = 0;
             try {
                 java.util.Set<String> have = new java.util.HashSet<>();
                 for (Store.Site s : Store.list(this)) have.add(s.id);
                 for (String[] d : children(tree, DocumentsContract.getTreeDocumentId(tree))) {
                     if (impCancel) break;
                     if (!DocumentsContract.Document.MIME_TYPE_DIR.equals(d[2])) continue;
+                    dirsSeen++;
                     if (have.contains(d[1])) { skipped++; continue; }
                     impSite = d[1];
                     impProgress("…");
-                    if (importSite(tree, d[0], d[1])) added++;
+                    if (importSite(tree, d[0], d[1])) added++; else failed++;
                 }
             } catch (Exception ignored) { }
-            final int a2 = added, k = skipped;
+            final int a2 = added, k = skipped, fl = failed, ds = dirsSeen;
             final boolean was = impCancel;
             ui.post(() -> {
                 dlg.dismiss();
                 Ads.clearNative(adBox);
                 impMsg = null;
-                Toast.makeText(this, (was ? "Abgebrochen. " : "") + a2 + " Kopie(n) geladen" + (k > 0 ? ", " + k + " schon vorhanden" : ""), Toast.LENGTH_LONG).show();
+                String m = ds == 0
+                        ? "Im gewählten Speicherordner liegen keine Kopie-Ordner. Wähle den Ordner, in dem die Ordner „seite_datum“ liegen."
+                        : (was ? "Abgebrochen. " : "") + a2 + " Kopie(n) geladen"
+                        + (k > 0 ? ", " + k + " sind schon in der App vorhanden" : "")
+                        + (fl > 0 ? ", " + fl + " konnten nicht gelesen werden (keine Startseite oder Zugriff verweigert)" : "");
+                new AlertDialog.Builder(this).setTitle("Aus Ordner laden").setMessage(m).setPositiveButton("OK", null).show();
                 refreshList();
             });
         }).start();
