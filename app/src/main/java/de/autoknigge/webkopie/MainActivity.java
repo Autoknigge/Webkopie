@@ -331,11 +331,7 @@ public class MainActivity extends Activity {
         p.addView(runTile);
 
 
-        TextView idea = text("Eine Idee von autoknigge.de", 12, 0xFFCFE3D6, false);
-        idea.setGravity(Gravity.CENTER);
-        idea.setPadding(0, dp(4), 0, dp(8));
-        idea.setOnClickListener(v -> openUrl("https://autoknigge.de"));
-        p.addView(idea);
+        p.addView(footer(""));
         return p;
     }
 
@@ -955,6 +951,7 @@ public class MainActivity extends Activity {
             LinearLayout t = tile("📁 Noch keine Kopie", 0);
             t.addView(body("Sichere im Reiter „Sichern“ eine Website. Danach findest du sie hier und kannst sie offline ansehen."));
             listBox.addView(t);
+            listBox.addView(footer(""));
             return;
         }
         int i = 0;
@@ -979,6 +976,7 @@ public class MainActivity extends Activity {
                     smallButton("💾 ZIP speichern", GOLD, v -> saveZip(site)));
             listBox.addView(t);
         }
+        listBox.addView(footer(""));
     }
 
     private String zipName(Store.Site s) {
@@ -1072,12 +1070,33 @@ public class MainActivity extends Activity {
         addRow(c, smallButton("Werbe-Einstellungen", GOLD, v -> Ads.privacyOptions(this)));
         p.addView(c);
         String ver = buildNumber();
-        TextView idea = text("Eine Idee von autoknigge.de · Build " + ver, 12, 0xFFCFE3D6, false);
-        idea.setGravity(Gravity.CENTER);
-        idea.setPadding(0, dp(4), 0, dp(8));
-        idea.setOnClickListener(v -> openUrl("https://autoknigge.de"));
-        p.addView(idea);
+        p.addView(footer("Build " + ver));
         return p;
+    }
+
+    /** Fußzeile: Impressum, Datenschutz und der Hinweis auf autoknigge.de. */
+    private View footer(String extra) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(0, dp(6), 0, dp(10));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        String[] names = {"Impressum", "Datenschutz", "Eine Idee von autoknigge.de"};
+        final String[] urls = {"https://autoknigge.de/impressum", "https://autoknigge.de/webkopie/datenschutz.html", "https://autoknigge.de"};
+        for (int i = 0; i < 3; i++) {
+            final int k = i;
+            if (i > 0) row.addView(text("  ·  ", 12, 0xFFCFE3D6, false));
+            TextView t = text(names[i], 12, 0xFFE8C766, false);
+            t.setPaintFlags(t.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+            t.setPadding(dp(4), dp(8), dp(4), dp(8));
+            t.setOnClickListener(v -> openUrl(urls[k]));
+            row.addView(t);
+        }
+        box.addView(row);
+        if (!extra.isEmpty()) box.addView(text(extra, 11, 0xFFCFE3D6, false));
+        return box;
     }
 
     private void openUrl(String u) {
