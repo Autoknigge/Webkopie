@@ -1,0 +1,518 @@
+package de.autoknigge.webkopie;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.core.content.FileProvider;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.text.DateFormat;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+    private static final int FOREST = 0xFF0C2A1C, GOLD = 0xFFE8C766, CREAM = 0xFFF6F2E8, INK = 0xFF2A2418;
+    private static final int REQ_SAVE_ZIP = 3001;
+    private static final int[][] TILE = {{0xFFF7E8BD, 0xFFEFD790}, {0xFFDCEBD6, 0xFFBCD8B4}, {0xFFEADCCB, 0xFFD9C1A4}, {0xFFF6D6C9, 0xFFECB7A3}};
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private SharedPreferences prefs;
+    private final Options opt = new Options();
+    private LinearLayout tabBar, content;
+    private final View[] pages = new View[3];
+    private LinearLayout listBox;
+    private EditText urlField;
+    private Button startBtn, cancelBtn;
+    private LinearLayout runTile;
+    private TextView runText;
+    private ProgressBar runBar;
+    private Crawler crawler;
+    private long lastUi;
+    private String pendingZipId;
+
+    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs = getSharedPreferences("webkopie", MODE_PRIVATE);
+        loadOptions();
+
+        LinearLayout frame = new LinearLayout(this);
+        frame.setOrientation(LinearLayout.VERTICAL);
+        frame.setFitsSystemWindows(true);
+        frame.setBackgroundColor(FOREST);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setPadding(dp(18), dp(14), dp(18), dp(10));
+        TextView title = text("🌐 Webkopie", 24, GOLD, true);
+        head.addView(title);
+        TextView sub = text("Webseiten sichern und offline lesen", 13, 0xFFCFE3D6, false);
+        head.addView(sub);
+        frame.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+        tabBar = new LinearLayout(this);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        frame.addView(tabBar, new LinearLayout.LayoutParams(-1, -2));
+
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setBackgroundColor(CREAM);
+        FrameLayout holder = new FrameLayout(this);
+        holder.setBackgroundColor(CREAM);
+        pages[0] = scroll(buildSichern());
+        pages[1] = scroll(buildKopien());
+        pages[2] = scroll(buildInfo());
+        for (View p : pages) holder.addView(p, new FrameLayout.LayoutParams(-1, -1));
+        frame.addView(holder, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        setContentView(frame);
+        Ads.attach(this, frame);
+        showTab(0);
+    }
+
+    // ---------- Bausteine ----------
+
+    private TextView text(String s, int sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(null, Typeface.BOLD);
+        return t;
+    }
+
+    private View scroll(View inner) {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(CREAM);
+        sv.setFillViewport(true);
+        sv.addView(inner);
+        return sv;
+    }
+
+    private GradientDrawable gradient(int[] c, int radiusDp, int stroke) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, c);
+        g.setCornerRadius(dp(radiusDp));
+        if (stroke != 0) g.setStroke(dp(2), stroke);
+        return g;
+    }
+
+    private LinearLayout tile(String emojiTitle, int colorIdx) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setBackground(gradient(TILE[colorIdx % TILE.length], 16, 0xFFD9B650));
+        t.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(11);
+        t.setLayoutParams(lp);
+        if (emojiTitle != null) {
+            TextView h = text(emojiTitle, 16, INK, true);
+            h.setPadding(0, 0, 0, dp(6));
+            t.addView(h);
+        }
+        return t;
+    }
+
+    private LinearLayout page() {
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setPadding(dp(14), dp(14), dp(14), dp(14));
+        return p;
+    }
+
+    private Button goldButton(String label, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(15);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setTextColor(0xFF1B1400);
+        b.setBackground(gradient(new int[]{GOLD, 0xFFC99A2A}, 14, 0xFF8D6C14));
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private Button smallButton(String label, int color, View.OnClickListener l) {
+        Button b = goldButton(label, l);
+        b.setTextSize(13);
+        b.setBackground(gradient(new int[]{color, color}, 12, 0xFF8D6C14));
+        b.setMinHeight(0);
+        b.setMinimumHeight(dp(40));
+        return b;
+    }
+
+    private TextView body(String s) {
+        TextView t = text(s, 14, 0xFF4D4433, false);
+        t.setLineSpacing(0, 1.1f);
+        return t;
+    }
+
+    private void addRow(LinearLayout parent, View... views) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (View v : views) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.rightMargin = dp(6);
+            row.addView(v, lp);
+        }
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
+        rl.topMargin = dp(6);
+        parent.addView(row, rl);
+    }
+
+    // ---------- Reiter ----------
+
+    private void showTab(int idx) {
+        String[] names = {"Sichern", "Meine Kopien", "Info"};
+        tabBar.removeAllViews();
+        for (int i = 0; i < 3; i++) {
+            final int n = i;
+            TextView t = text(names[i], 14, i == idx ? GOLD : 0xFFCFE3D6, i == idx);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, dp(11), 0, dp(11));
+            if (i == idx) t.setBackground(gradient(new int[]{0xFF1D4A33, 0xFF1D4A33}, 0, 0));
+            t.setOnClickListener(v -> showTab(n));
+            tabBar.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            pages[i].setVisibility(i == idx ? View.VISIBLE : View.GONE);
+        }
+        if (idx == 1) refreshList();
+    }
+
+    // ---------- Sichern ----------
+
+    private View buildSichern() {
+        LinearLayout p = page();
+
+        LinearLayout a = tile("🔗 Website-Adresse", 0);
+        urlField = new EditText(this);
+        urlField.setHint("z. B. autoknigge.de");
+        urlField.setSingleLine(true);
+        urlField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        urlField.setText(prefs.getString("lastUrl", ""));
+        urlField.setTextColor(INK);
+        urlField.setBackground(gradient(new int[]{0xFFFFFDF6, 0xFFFFFDF6}, 11, 0xFFC9B57A));
+        urlField.setPadding(dp(12), dp(10), dp(12), dp(10));
+        a.addView(urlField);
+        p.addView(a);
+
+        LinearLayout s = tile("⚙️ Einstellungen", 1);
+        s.addView(choice("Tiefe (Ebenen)", new String[]{"1", "2", "3", "5"}, new int[]{1, 2, 3, 5}, opt.depth, v -> { opt.depth = v; saveOptions(); }));
+        s.addView(choice("Höchstens Seiten", new String[]{"50", "200", "500", "1000"}, new int[]{50, 200, 500, 1000}, opt.maxPages, v -> { opt.maxPages = v; saveOptions(); }));
+        s.addView(choice("Größenlimit", new String[]{"100 MB", "300 MB", "1 GB", "2 GB"}, new int[]{100, 300, 1000, 2000}, (int) (opt.maxBytes >> 20), v -> { opt.maxBytes = (long) v << 20; saveOptions(); }));
+        s.addView(toggle("Bilder", opt.images, b -> { opt.images = b; saveOptions(); }));
+        s.addView(toggle("Stile, Skripte und Schriften", opt.styles, b -> { opt.styles = b; saveOptions(); }));
+        s.addView(toggle("Video und Audio", opt.media, b -> { opt.media = b; saveOptions(); }));
+        s.addView(toggle("PDF und Downloads", opt.docs, b -> { opt.docs = b; saveOptions(); }));
+        s.addView(toggle("Dateien von fremden Servern", opt.external, b -> { opt.external = b; saveOptions(); }));
+        s.addView(toggle("robots.txt beachten", opt.robots, b -> { opt.robots = b; saveOptions(); }));
+        p.addView(s);
+
+        startBtn = goldButton("▶ Sicherung starten", v -> startCrawl());
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, dp(52));
+        bl.bottomMargin = dp(11);
+        p.addView(startBtn, bl);
+
+        runTile = tile("⏳ Läuft …", 3);
+        runBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        runBar.setIndeterminate(true);
+        runTile.addView(runBar);
+        runText = body("");
+        runTile.addView(runText);
+        cancelBtn = smallButton("Abbrechen und bisher Geladenes behalten", 0xFFE9A58F, v -> { if (crawler != null) crawler.cancel(); });
+        addRow(runTile, cancelBtn);
+        runTile.setVisibility(View.GONE);
+        p.addView(runTile);
+
+        LinearLayout n = tile("⚖️ Fair kopieren", 2);
+        n.addView(body("Sichere eigene Seiten oder Seiten, deren Nutzung erlaubt ist. Texte, Bilder und Programme anderer bleiben urheberrechtlich geschützt. Veröffentliche oder verkaufe fremde Inhalte nicht. Die App ruft die Seiten langsam und schonend ab."));
+        p.addView(n);
+
+        TextView idea = text("Eine Idee von autoknigge.de", 12, 0xFF6B6350, false);
+        idea.setGravity(Gravity.CENTER);
+        idea.setPadding(0, dp(4), 0, dp(8));
+        idea.setOnClickListener(v -> openUrl("https://autoknigge.de"));
+        p.addView(idea);
+        return p;
+    }
+
+    private interface IntSel { void on(int v); }
+    private interface BoolSel { void on(boolean b); }
+
+    private View choice(String label, String[] names, int[] values, int current, IntSel sel) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(4), 0, dp(6));
+        box.addView(text(label, 13, 0xFF4D4433, false));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView[] chips = new TextView[names.length];
+        int curIdx = 0;
+        for (int i = 0; i < values.length; i++) if (values[i] == current) curIdx = i;
+        for (int i = 0; i < names.length; i++) {
+            final int k = i;
+            TextView c = text(names[i], 13, INK, true);
+            c.setGravity(Gravity.CENTER);
+            c.setPadding(dp(4), dp(9), dp(4), dp(9));
+            chips[i] = c;
+            c.setOnClickListener(v -> {
+                for (int j = 0; j < chips.length; j++) styleChip(chips[j], j == k);
+                sel.on(values[k]);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.rightMargin = dp(6);
+            lp.topMargin = dp(4);
+            row.addView(c, lp);
+        }
+        for (int j = 0; j < chips.length; j++) styleChip(chips[j], j == curIdx);
+        box.addView(row);
+        return box;
+    }
+
+    private void styleChip(TextView c, boolean on) {
+        int col = on ? GOLD : 0x88FFFFFF;
+        c.setBackground(gradient(new int[]{col, col}, 10, 0xFFC9A53B));
+    }
+
+    private View toggle(String label, boolean on, BoolSel sel) {
+        Switch sw = new Switch(this);
+        sw.setText(label);
+        sw.setTextSize(14);
+        sw.setTextColor(INK);
+        sw.setChecked(on);
+        sw.setPadding(0, dp(6), 0, dp(6));
+        sw.setOnCheckedChangeListener((b, checked) -> sel.on(checked));
+        return sw;
+    }
+
+    private void loadOptions() {
+        opt.depth = prefs.getInt("depth", 3);
+        opt.maxPages = prefs.getInt("pages", 200);
+        opt.maxBytes = prefs.getLong("bytes", 300L << 20);
+        opt.images = prefs.getBoolean("images", true);
+        opt.styles = prefs.getBoolean("styles", true);
+        opt.media = prefs.getBoolean("media", false);
+        opt.docs = prefs.getBoolean("docs", false);
+        opt.external = prefs.getBoolean("external", true);
+        opt.robots = prefs.getBoolean("robots", true);
+    }
+
+    private void saveOptions() {
+        prefs.edit().putInt("depth", opt.depth).putInt("pages", opt.maxPages).putLong("bytes", opt.maxBytes)
+                .putBoolean("images", opt.images).putBoolean("styles", opt.styles).putBoolean("media", opt.media)
+                .putBoolean("docs", opt.docs).putBoolean("external", opt.external).putBoolean("robots", opt.robots).apply();
+    }
+
+    private void startCrawl() {
+        if (crawler != null) return;
+        final String url = Crawler.normalizeInput(urlField.getText().toString());
+        if (url.isEmpty() || !url.contains(".")) {
+            Toast.makeText(this, "Bitte eine Website-Adresse eingeben", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        prefs.edit().putString("lastUrl", urlField.getText().toString().trim()).apply();
+        String host;
+        try { host = new java.net.URI(url).getHost(); } catch (Exception e) { host = null; }
+        if (host == null) {
+            Toast.makeText(this, "Ungültige Adresse", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String id = host.replaceAll("[^A-Za-z0-9.\\-]", "_") + "_" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.GERMANY).format(new Date());
+        final File dir = new File(Store.sitesDir(this), id);
+        final File site = new File(dir, "site");
+        site.mkdirs();
+        final Options o = new Options();
+        o.depth = opt.depth; o.maxPages = opt.maxPages; o.maxBytes = opt.maxBytes; o.images = opt.images; o.styles = opt.styles;
+        o.media = opt.media; o.docs = opt.docs; o.external = opt.external; o.robots = opt.robots;
+
+        crawler = new Crawler(site, o, (files, pg, bytes, cur) -> {
+            long now = System.currentTimeMillis();
+            if (now - lastUi < 200) return;
+            lastUi = now;
+            ui.post(() -> runText.setText(files + " Dateien · " + pg + " Seiten · " + Store.size(bytes) + "\n" + cur));
+        });
+        final Crawler c = crawler;
+        startBtn.setEnabled(false);
+        runTile.setVisibility(View.VISIBLE);
+        runText.setText("Starte …");
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        new Thread(() -> {
+            c.run(url);
+            Store.Site s = new Store.Site();
+            s.id = id; s.dir = dir; s.url = url; s.start = c.startLocal; s.date = System.currentTimeMillis();
+            s.files = c.files(); s.pages = c.pages(); s.bytes = c.bytes();
+            boolean ok = c.startLocal != null;
+            if (ok) {
+                try { Store.writeMeta(s); } catch (Exception e) { ok = false; }
+            }
+            if (!ok) Store.deleteTree(dir);
+            final boolean okF = ok;
+            ui.post(() -> finishCrawl(c, okF));
+        }).start();
+    }
+
+    private void finishCrawl(Crawler c, boolean ok) {
+        crawler = null;
+        startBtn.setEnabled(true);
+        runTile.setVisibility(View.GONE);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (ok) {
+            Toast.makeText(this, (c.cancelled() ? "Abgebrochen, bisher Geladenes gespeichert: " : "Fertig: ") + c.files() + " Dateien", Toast.LENGTH_LONG).show();
+            showTab(1);
+        } else {
+            String m = c.error != null ? c.error : (c.cancelled() ? "Abgebrochen." : "Die Seite konnte nicht gesichert werden.");
+            new AlertDialog.Builder(this).setTitle("Nicht gesichert").setMessage(m).setPositiveButton("OK", null).show();
+        }
+    }
+
+    // ---------- Meine Kopien ----------
+
+    private View buildKopien() {
+        listBox = page();
+        return listBox;
+    }
+
+    private void refreshList() {
+        listBox.removeAllViews();
+        List<Store.Site> sites = Store.list(this);
+        DateFormat df = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.GERMANY);
+        if (sites.isEmpty()) {
+            LinearLayout t = tile("📁 Noch keine Kopie", 0);
+            t.addView(body("Sichere im Reiter „Sichern“ eine Website. Danach findest du sie hier und kannst sie offline ansehen."));
+            listBox.addView(t);
+            return;
+        }
+        int i = 0;
+        for (Store.Site s : sites) {
+            final Store.Site site = s;
+            LinearLayout t = tile("🌐 " + s.title(), i++);
+            t.addView(body(df.format(new Date(s.date)) + " · " + s.files + " Dateien · " + s.pages + " Seiten · " + Store.size(s.bytes)));
+            addRow(t,
+                    smallButton("👁 Offline ansehen", GOLD, v -> {
+                        Intent in = new Intent(this, ViewerActivity.class);
+                        in.putExtra("id", site.id);
+                        startActivity(in);
+                    }),
+                    smallButton("🗑 Löschen", 0xFFE9A58F, v -> new AlertDialog.Builder(this)
+                            .setTitle("Kopie löschen?")
+                            .setMessage(site.title() + " wird von diesem Gerät entfernt.")
+                            .setPositiveButton("Löschen", (d, w) -> { Store.deleteTree(site.dir); refreshList(); })
+                            .setNegativeButton("Abbrechen", null).show()));
+            addRow(t,
+                    smallButton("↗ ZIP teilen", GOLD, v -> shareZip(site)),
+                    smallButton("💾 ZIP speichern", GOLD, v -> saveZip(site)));
+            listBox.addView(t);
+        }
+    }
+
+    private String zipName(Store.Site s) {
+        return s.title().replaceAll("[^A-Za-z0-9.\\-]", "_") + ".zip";
+    }
+
+    private void shareZip(Store.Site site) {
+        Toast.makeText(this, "ZIP wird erstellt …", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                File dir = new File(getCacheDir(), "share");
+                dir.mkdirs();
+                File[] old = dir.listFiles();
+                if (old != null) for (File f : old) f.delete();
+                File zip = new File(dir, zipName(site));
+                try (OutputStream o = new FileOutputStream(zip)) { Store.zip(site, o); }
+                Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".files", zip);
+                ui.post(() -> {
+                    Intent in = new Intent(Intent.ACTION_SEND);
+                    in.setType("application/zip");
+                    in.putExtra(Intent.EXTRA_STREAM, uri);
+                    in.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(in, "ZIP teilen"));
+                });
+            } catch (Exception e) {
+                ui.post(() -> Toast.makeText(this, "ZIP konnte nicht erstellt werden", Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void saveZip(Store.Site site) {
+        pendingZipId = site.id;
+        Intent in = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        in.addCategory(Intent.CATEGORY_OPENABLE);
+        in.setType("application/zip");
+        in.putExtra(Intent.EXTRA_TITLE, zipName(site));
+        startActivityForResult(in, REQ_SAVE_ZIP);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_SAVE_ZIP || res != RESULT_OK || data == null || data.getData() == null || pendingZipId == null) return;
+        final Uri target = data.getData();
+        Store.Site found = null;
+        for (Store.Site s : Store.list(this)) if (s.id.equals(pendingZipId)) found = s;
+        if (found == null) return;
+        final Store.Site site = found;
+        Toast.makeText(this, "ZIP wird gespeichert …", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try (OutputStream o = getContentResolver().openOutputStream(target)) {
+                Store.zip(site, o);
+                ui.post(() -> Toast.makeText(this, "ZIP gespeichert", Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                ui.post(() -> Toast.makeText(this, "Speichern fehlgeschlagen", Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    // ---------- Info ----------
+
+    private View buildInfo() {
+        LinearLayout p = page();
+        LinearLayout a = tile("📌 So geht's", 0);
+        a.addView(body("1. Adresse eingeben und Einstellungen wählen.\n2. Sicherung starten und die App geöffnet lassen, bis sie fertig ist.\n3. Unter „Meine Kopien“ offline ansehen, als ZIP teilen oder speichern."));
+        p.addView(a);
+        LinearLayout b = tile("⚖️ Hinweis", 2);
+        b.addView(body("Sichere nur Seiten, die dir gehören oder deren Nutzung erlaubt ist, zum Beispiel als Datensicherung. Beachte Urheberrecht und Nutzungsbedingungen der Seite. Seiten mit Login, Warenkorb oder dynamischen Inhalten lassen sich nur begrenzt sichern."));
+        p.addView(b);
+        LinearLayout c = tile("🔒 Datenschutz und Werbung", 1);
+        c.addView(body("Webkopie speichert alles nur auf deinem Gerät. Die App zeigt Werbung von Google AdMob."));
+        addRow(c,
+                smallButton("Datenschutz", GOLD, v -> openUrl("https://autoknigge.de/webkopie/datenschutz.html")),
+                smallButton("Impressum", GOLD, v -> openUrl("https://autoknigge.de/impressum")));
+        addRow(c, smallButton("Werbe-Einstellungen", GOLD, v -> Ads.privacyOptions(this)));
+        p.addView(c);
+        String ver = "";
+        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
+        TextView idea = text("Eine Idee von autoknigge.de · Version " + ver, 12, 0xFF6B6350, false);
+        idea.setGravity(Gravity.CENTER);
+        idea.setPadding(0, dp(4), 0, dp(8));
+        idea.setOnClickListener(v -> openUrl("https://autoknigge.de"));
+        p.addView(idea);
+        return p;
+    }
+
+    private void openUrl(String u) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u))); } catch (Exception ignored) { }
+    }
+}
