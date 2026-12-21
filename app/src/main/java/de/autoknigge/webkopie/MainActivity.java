@@ -61,6 +61,13 @@ public class MainActivity extends Activity {
     private TextView folderText;
     private boolean startAfterPick;
 
+    /** Build-Nummer (versionCode), steigt mit jedem GitHub-Build. */
+    private String buildNumber() {
+        try {
+            return String.valueOf(getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode());
+        } catch (Exception e) { return ""; }
+    }
+
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
     @Override
@@ -147,9 +154,17 @@ public class MainActivity extends Activity {
         logo.setImageResource(R.drawable.header);
         logo.setAdjustViewBounds(true);
         logo.setContentDescription("Webkopie");
+        FrameLayout lf = new FrameLayout(this);
+        lf.addView(logo, new FrameLayout.LayoutParams(-1, -2));
+        TextView ver = text(buildNumber(), 13, 0xFFFFECAA, true);
+        ver.setShadowLayer(4, 1, 1, 0xFF000000);
+        FrameLayout.LayoutParams vp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
+        vp.leftMargin = dp(8);
+        vp.bottomMargin = dp(4);
+        lf.addView(ver, vp);
         LinearLayout.LayoutParams lg = new LinearLayout.LayoutParams(-1, -2);
         lg.bottomMargin = dp(10);
-        p.addView(logo, lg);
+        p.addView(lf, lg);
         return p;
     }
 
@@ -777,9 +792,8 @@ public class MainActivity extends Activity {
                 smallButton("Impressum", GOLD, v -> openUrl("https://autoknigge.de/impressum")));
         addRow(c, smallButton("Werbe-Einstellungen", GOLD, v -> Ads.privacyOptions(this)));
         p.addView(c);
-        String ver = "";
-        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
-        TextView idea = text("Eine Idee von autoknigge.de · Version " + ver, 12, 0xFF6B6350, false);
+        String ver = buildNumber();
+        TextView idea = text("Eine Idee von autoknigge.de · Build " + ver, 12, 0xFF6B6350, false);
         idea.setGravity(Gravity.CENTER);
         idea.setPadding(0, dp(4), 0, dp(8));
         idea.setOnClickListener(v -> openUrl("https://autoknigge.de"));
