@@ -434,6 +434,20 @@ public class MainActivity extends Activity {
         o.office = opt.office; o.archives = opt.archives; o.external = opt.external; o.robots = opt.robots;
         o.groups = Options.parse(termsField.getText().toString(), prefs.getBoolean("termsAnd", true));
         o.extractor = TextExtract::pdf;
+        // Speicher prüfen: bei knappem Platz nicht beginnen, sonst Grenze an den freien Platz anpassen
+        final long free = getFilesDir().getUsableSpace();
+        if (free < (1L << 30)) {
+            new AlertDialog.Builder(this).setTitle("Speicher knapp")
+                    .setMessage("Auf dem Gerät sind nur " + Store.size(free) + " frei. Die Sicherung wird nicht gestartet. Schaffe mindestens 1 GB Platz und versuche es noch einmal.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        boolean samePartition = DocumentsContract.getTreeDocumentId(tree).startsWith("primary:");
+        long allowed = (free - (500L << 20)) / (samePartition ? 2 : 1); // Arbeitskopie plus Kopie im Ordner
+        if (o.maxBytes > allowed) {
+            o.maxBytes = allowed;
+            Toast.makeText(this, "Gesamtgröße auf " + Store.size(allowed) + " begrenzt, weil der Speicher sonst nicht reicht", Toast.LENGTH_LONG).show();
+        }
         if (prefs.getBoolean("selectPages", false)) scanPages(url, o, tree);
         else runCrawl(url, host, o, tree);
     }

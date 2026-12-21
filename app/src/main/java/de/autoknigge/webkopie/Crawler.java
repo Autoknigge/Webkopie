@@ -67,7 +67,7 @@ final class Crawler {
     private String startHost;
     private int files, pages, scanned, skippedPageLimit, tooBig, queueLeftBySize;
     private final Set<String> beyondDepth = new HashSet<>();
-    private boolean sizeStop;
+    private boolean sizeStop, memStop;
     private long bytes;
     String startLocal;
     String error;
@@ -85,6 +85,7 @@ final class Crawler {
         if (opt.scanOnly) return null;
         StringBuilder sb = new StringBuilder();
         if (skippedPageLimit > 0) sb.append("• Seitenlimit (").append(opt.maxPages).append(") erreicht: mindestens ").append(skippedPageLimit).append(" weitere Seiten wurden nicht geladen.\n");
+        if (memStop) sb.append("• Der freie Speicher wurde knapp: Der Abruf wurde gestoppt, damit dein Handy nicht voll läuft.\n");
         if (sizeStop) sb.append("• Größenlimit (").append(Store.size(opt.maxBytes)).append(") erreicht: Der Abruf wurde gestoppt, noch ").append(queueLeftBySize).append(" Dateien und Seiten warteten.\n");
         if (tooBig > 0) sb.append("• ").append(tooBig).append(" Datei(en) waren größer als ").append(Store.size(opt.maxFile)).append(" und wurden übersprungen.\n");
         if (!beyondDepth.isEmpty()) sb.append("• ").append(beyondDepth.size()).append(" Seiten liegen tiefer als ").append(opt.depth).append(" Ebenen und wurden nicht geladen.\n");
@@ -134,6 +135,7 @@ final class Crawler {
             while (!queue.isEmpty() && !cancel) {
                 Item it = queue.poll();
                 if (it.page && (pages >= opt.maxPages || scanned >= opt.maxPages * 4)) { skippedPageLimit++; continue; }
+                if (!opt.scanOnly && root.getUsableSpace() < (200L << 20)) { memStop = true; break; }
                 if (bytes >= opt.maxBytes) { sizeStop = true; queueLeftBySize = queue.size() + 1; break; }
                 fetchOne(it, queue, seen);
                 try { Thread.sleep(80); } catch (InterruptedException e) { cancel = true; }
