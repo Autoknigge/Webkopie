@@ -330,9 +330,6 @@ public class MainActivity extends Activity {
         runTile.setVisibility(View.GONE);
         p.addView(runTile);
 
-        LinearLayout n = tile("⚖️ Fair kopieren", 2);
-        n.addView(body("Sichere eigene Seiten oder Seiten, deren Nutzung erlaubt ist. Texte, Bilder und Programme anderer bleiben urheberrechtlich geschützt. Veröffentliche oder verkaufe fremde Inhalte nicht. Die App ruft die Seiten langsam und schonend ab."));
-        p.addView(n);
 
         TextView idea = text("Eine Idee von autoknigge.de", 12, 0xFFCFE3D6, false);
         idea.setGravity(Gravity.CENTER);
