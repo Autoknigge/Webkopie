@@ -33,5 +33,6 @@ android {
 
 dependencies {
     implementation("androidx.core:core:1.15.0")
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0") // Text aus PDFs für die Suchbegriffe
     implementation("com.google.android.gms:play-services-ads:23.6.0") // AdMob inkl. Einwilligung (UMP)
 }
