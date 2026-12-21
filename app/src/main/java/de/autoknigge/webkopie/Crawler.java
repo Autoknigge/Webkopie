@@ -58,7 +58,7 @@ final class Crawler {
     private final Map<String, String> baseUrls = new HashMap<>(); // lokaler Pfad -> Basis-URL für Umschreiben
     private final List<String> disallow = new ArrayList<>();
     private String startHost;
-    private int files, pages;
+    private int files, pages, scanned;
     private long bytes;
     String startLocal;
     String error;
@@ -111,7 +111,7 @@ final class Crawler {
             seen.add(first);
             while (!queue.isEmpty() && !cancel) {
                 Item it = queue.poll();
-                if (it.page && pages >= opt.maxPages) continue;
+                if (it.page && (pages >= opt.maxPages || scanned >= opt.maxPages * 4)) continue;
                 if (bytes >= opt.maxBytes) break;
                 fetchOne(it, queue, seen);
                 try { Thread.sleep(80); } catch (InterruptedException e) { cancel = true; }
@@ -219,6 +219,14 @@ final class Crawler {
         boolean html = f.type.contains("html") || (f.type.isEmpty() && (ext.isEmpty() || PAGE.contains(ext)));
         boolean css = f.type.contains("text/css") || ext.equals("css");
         if (html && !it.page) return; // Seiten nur über echte Links, nicht über link-/src-Verweise
+        if (html) scanned++;
+        if (html && !opt.terms.isEmpty() && it.depth > 0) {
+            String pre = new String(f.data, detectCharset(f, true));
+            if (!matches(finalUrl, pre)) { // nicht gespeichert, aber Links weiter verfolgen
+                collect(pre, baseFor(pre, finalUrl), true, it, queue, seen, true);
+                return;
+            }
+        }
         String local = localPath(finalUrl, html);
         File out = new File(root, local);
         File parent = out.getParentFile();
@@ -248,8 +256,39 @@ final class Crawler {
                 }
             }
             baseUrls.put(local, base);
-            collect(text, base, html, it, queue, seen);
+            collect(text, base, html, it, queue, seen, false);
         }
+    }
+
+
+    private static String baseFor(String text, String url) {
+        Matcher bm = BASE.matcher(text);
+        if (bm.find()) {
+            try { return new URI(url).resolve(bm.group(1).trim()).toString(); } catch (Exception ignored) { }
+        }
+        return url;
+    }
+
+    private static String plain(String html) {
+        String t = html.replaceAll("(?is)<(script|style)[^>]*>.*?</\\1>", " ").replaceAll("(?s)<[^>]+>", " ");
+        return t.replace("&auml;", "ä").replace("&ouml;", "ö").replace("&uuml;", "ü").replace("&Auml;", "Ä")
+                .replace("&Ouml;", "Ö").replace("&Uuml;", "Ü").replace("&szlig;", "ß").replace("&amp;", "&")
+                .replace("&nbsp;", " ").replace("&quot;", "\"");
+    }
+
+    /** Prüft die Suchbegriffe gegen Adresse (auch dekodiert) und Seitentext. */
+    private boolean matches(String url, String html) {
+        if (opt.terms.isEmpty()) return true;
+        String dec;
+        try { dec = java.net.URLDecoder.decode(url.replace("+", "%2B"), "UTF-8"); } catch (Exception e) { dec = url; }
+        String hay = (dec + " " + (html.isEmpty() ? "" : plain(html))).toLowerCase(Locale.ROOT);
+        boolean any = false, all = true;
+        for (String t : opt.terms) {
+            boolean has = hay.contains(t);
+            any |= has;
+            all &= has;
+        }
+        return opt.allTerms ? all : any;
     }
 
     private Charset detectCharset(Fetched f, boolean html) {
@@ -266,7 +305,7 @@ final class Crawler {
     }
 
     /** Findet alle Verweise einer Datei und stellt sie in die Warteschlange. */
-    private void collect(String text, String base, boolean html, Item it, ArrayDeque<Item> queue, Set<String> seen) {
+    private void collect(String text, String base, boolean html, Item it, ArrayDeque<Item> queue, Set<String> seen, boolean anchorsOnly) {
         if (html) {
             Matcher m = ATTR.matcher(text);
             while (m.find()) {
@@ -274,22 +313,23 @@ final class Crawler {
                 String val = m.group(3) != null ? m.group(3) : m.group(4);
                 boolean link = name.startsWith("href") || name.startsWith("src");
                 boolean linkTag = link && isAnchor(text, m.start());
-                enqueue(val, base, it, queue, seen, linkTag);
+                enqueue(val, base, it, queue, seen, linkTag, anchorsOnly);
             }
+            if (anchorsOnly) return;
             m = SRCSET.matcher(text);
             while (m.find()) {
                 String val = m.group(3) != null ? m.group(3) : m.group(4);
                 for (String part : val.split(",")) {
                     String p = part.trim();
                     int sp = p.indexOf(' ');
-                    enqueue(sp > 0 ? p.substring(0, sp) : p, base, it, queue, seen, false);
+                    enqueue(sp > 0 ? p.substring(0, sp) : p, base, it, queue, seen, false, false);
                 }
             }
         }
         Matcher m = CSSURL.matcher(text);
-        while (m.find()) enqueue(firstNonNull(m.group(2), m.group(3), m.group(4)), base, it, queue, seen, false);
+        while (m.find()) enqueue(firstNonNull(m.group(2), m.group(3), m.group(4)), base, it, queue, seen, false, false);
         m = CSSIMPORT.matcher(text);
-        while (m.find()) enqueue(firstNonNull(m.group(2), m.group(3)), base, it, queue, seen, false);
+        while (m.find()) enqueue(firstNonNull(m.group(2), m.group(3)), base, it, queue, seen, false, false);
     }
 
     private static String firstNonNull(String... a) {
@@ -306,13 +346,16 @@ final class Crawler {
         return tag.startsWith("a ") || tag.startsWith("a\n") || tag.startsWith("a\t") || tag.startsWith("area") || tag.startsWith("iframe") || tag.startsWith("frame");
     }
 
-    private void enqueue(String raw, String base, Item it, ArrayDeque<Item> queue, Set<String> seen, boolean pageLink) {
+    private void enqueue(String raw, String base, Item it, ArrayDeque<Item> queue, Set<String> seen, boolean pageLink, boolean anchorsOnly) {
         String abs = resolve(base, raw);
         if (abs == null) return;
         String url = clean(abs);
         if (seen.contains(url)) return;
         String ext = ext(url);
         boolean same = host(url).equals(startHost);
+        boolean fileKind = DOC.contains(ext) || MED.contains(ext);
+        if (anchorsOnly && !pageLink && !fileKind) return;
+        if (fileKind && !opt.terms.isEmpty() && !matches(url, "")) return; // Dateien nur mit passendem Namen
         boolean asPage = pageLink && !IMG.contains(ext) && !STY.contains(ext) && !MED.contains(ext) && !DOC.contains(ext);
         if (asPage) {
             if (!same) return;

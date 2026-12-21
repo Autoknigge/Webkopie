@@ -11,4 +11,6 @@ final class Options {
     boolean docs = true;      // PDF, ZIP, Office
     boolean external = true;  // Bilder, Stile usw. von fremden Servern
     boolean robots = true;
+    java.util.List<String> terms = new java.util.ArrayList<>(); // Suchbegriffe (klein geschrieben), leer = kein Filter
+    boolean allTerms = true;  // true = alle Begriffe (UND), false = mindestens einer (ODER)
 }

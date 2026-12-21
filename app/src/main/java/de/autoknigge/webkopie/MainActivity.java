@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private String pendingZipId;
     private static final String META = "webkopie-meta.txt";
     private TextView folderText;
+    private EditText termsField;
     private boolean startAfterPick;
 
     /** Build-Nummer (versionCode), steigt mit jedem GitHub-Build. */
@@ -263,6 +264,26 @@ public class MainActivity extends Activity {
         s.addView(toggle("robots.txt beachten", opt.robots, b -> { opt.robots = b; saveOptions(); }));
         p.addView(s);
 
+        LinearLayout q = tile("🔎 Suchbegriffe (optional)", 3);
+        q.addView(body("Nur Seiten, in deren Adresse oder Text die Begriffe vorkommen, und Dateien (PDF, Video, Audio, Downloads) mit passendem Namen werden gespeichert. Die Startseite wird immer gesichert. Mehrere Begriffe mit Komma trennen. Leer lassen = alles sichern."));
+        termsField = new EditText(this);
+        termsField.setHint("z. B. Rezept, Kuchen");
+        termsField.setSingleLine(true);
+        termsField.setTextColor(INK);
+        termsField.setBackground(gradient(new int[]{0xFFFFFDF6, 0xFFFFFDF6}, 11, 0xFFC9B57A));
+        termsField.setPadding(dp(12), dp(10), dp(12), dp(10));
+        termsField.setText(prefs.getString("terms", ""));
+        termsField.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) { }
+            @Override public void afterTextChanged(android.text.Editable e) { prefs.edit().putString("terms", e.toString()).apply(); }
+        });
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
+        tp.topMargin = dp(8);
+        q.addView(termsField, tp);
+        q.addView(choice("Verknüpfung", new String[]{"Alle Begriffe (UND)", "Mindestens einer (ODER)"}, new int[]{1, 0}, prefs.getBoolean("termsAnd", true) ? 1 : 0, v -> prefs.edit().putBoolean("termsAnd", v == 1).apply()));
+        p.addView(q);
+
         startBtn = goldButton("▶ Sicherung starten", v -> startCrawl());
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, dp(52));
         bl.bottomMargin = dp(11);
@@ -397,6 +418,11 @@ public class MainActivity extends Activity {
         final Options o = new Options();
         o.depth = opt.depth; o.maxPages = opt.maxPages; o.maxBytes = opt.maxBytes; o.images = opt.images; o.styles = opt.styles;
         o.media = opt.media; o.docs = opt.docs; o.external = opt.external; o.robots = opt.robots;
+        for (String t : termsField.getText().toString().split("[,;\\n]")) {
+            String x = t.trim().toLowerCase(Locale.ROOT);
+            if (!x.isEmpty()) o.terms.add(x);
+        }
+        o.allTerms = prefs.getBoolean("termsAnd", true);
 
         crawler = new Crawler(site, o, (files, pg, bytes, cur) -> {
             long now = System.currentTimeMillis();
