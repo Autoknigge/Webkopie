@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -35,7 +36,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final int FOREST = 0xFF0C2A1C, GOLD = 0xFFE8C766, CREAM = 0xFFF6F2E8, INK = 0xFF2A2418;
-    private static final int REQ_SAVE_ZIP = 3001;
+    private static final int REQ_SAVE_ZIP = 3001, REQ_FOLDER = 3002;
     private static final int[][] TILE = {{0xFFF7E8BD, 0xFFEFD790}, {0xFFDCEBD6, 0xFFBCD8B4}, {0xFFEADCCB, 0xFFD9C1A4}, {0xFFF6D6C9, 0xFFECB7A3}};
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -53,6 +54,8 @@ public class MainActivity extends Activity {
     private Crawler crawler;
     private long lastUi;
     private String pendingZipId;
+    private TextView folderText;
+    private boolean startAfterPick;
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
@@ -66,16 +69,6 @@ public class MainActivity extends Activity {
         frame.setOrientation(LinearLayout.VERTICAL);
         frame.setFitsSystemWindows(true);
         frame.setBackgroundColor(FOREST);
-
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.VERTICAL);
-        head.setPadding(dp(10), dp(8), dp(10), dp(8));
-        android.widget.ImageView logo = new android.widget.ImageView(this);
-        logo.setImageResource(R.drawable.header);
-        logo.setAdjustViewBounds(true);
-        logo.setContentDescription("Webkopie");
-        head.addView(logo, new LinearLayout.LayoutParams(-1, -2));
-        frame.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
         tabBar = new LinearLayout(this);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -142,7 +135,14 @@ public class MainActivity extends Activity {
     private LinearLayout page() {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL);
-        p.setPadding(dp(14), dp(14), dp(14), dp(14));
+        p.setPadding(dp(14), dp(8), dp(14), dp(14));
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.drawable.header);
+        logo.setAdjustViewBounds(true);
+        logo.setContentDescription("Webkopie");
+        LinearLayout.LayoutParams lg = new LinearLayout.LayoutParams(-1, -2);
+        lg.bottomMargin = dp(10);
+        p.addView(logo, lg);
         return p;
     }
 
@@ -220,6 +220,13 @@ public class MainActivity extends Activity {
         urlField.setPadding(dp(12), dp(10), dp(12), dp(10));
         a.addView(urlField);
         p.addView(a);
+
+        LinearLayout f = tile("📂 Speicherort", 2);
+        folderText = body("");
+        f.addView(folderText);
+        addRow(f, smallButton("Ordner wählen", GOLD, v -> pickFolder(false)));
+        p.addView(f);
+        updateFolderText();
 
         LinearLayout s = tile("⚙️ Einstellungen", 1);
         s.addView(choice("Tiefe (Ebenen)", new String[]{"1", "2", "3", "5"}, new int[]{1, 2, 3, 5}, opt.depth, v -> { opt.depth = v; saveOptions(); }));
@@ -335,6 +342,12 @@ public class MainActivity extends Activity {
 
     private void startCrawl() {
         if (crawler != null) return;
+        final Uri tree = folderUri();
+        if (tree == null) {
+            Toast.makeText(this, "Bitte zuerst den Speicherordner wählen", Toast.LENGTH_LONG).show();
+            pickFolder(true);
+            return;
+        }
         final String url = Crawler.normalizeInput(urlField.getText().toString());
         if (url.isEmpty() || !url.contains(".")) {
             Toast.makeText(this, "Bitte eine Website-Adresse eingeben", Toast.LENGTH_SHORT).show();
@@ -376,9 +389,15 @@ public class MainActivity extends Activity {
             if (ok) {
                 try { Store.writeMeta(s); } catch (Exception e) { ok = false; }
             }
+            String warn = null;
+            if (ok) {
+                ui.post(() -> runText.setText("Speichere in deinen Ordner …"));
+                try { copyToFolder(s, tree, c); } catch (Exception e) { warn = "Die Kopie konnte nicht in den gewählten Ordner geschrieben werden. Sie ist nur in der App gespeichert."; }
+            }
             if (!ok) Store.deleteTree(dir);
             final boolean okF = ok;
-            ui.post(() -> finishCrawl(c, okF));
+            final String warnF = warn;
+            ui.post(() -> { finishCrawl(c, okF); if (warnF != null) Toast.makeText(this, warnF, Toast.LENGTH_LONG).show(); });
         }).start();
     }
 
@@ -397,6 +416,77 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    // ---------- Speicherort (außerhalb der App, bleibt nach Deinstallation erhalten) ----------
+
+    private Uri folderUri() {
+        String u = prefs.getString("folder", null);
+        if (u == null) return null;
+        Uri uri = Uri.parse(u);
+        for (android.content.UriPermission up : getContentResolver().getPersistedUriPermissions()) {
+            if (up.getUri().equals(uri) && up.isWritePermission()) return uri;
+        }
+        return null;
+    }
+
+    private void updateFolderText() {
+        Uri u = folderUri();
+        if (u == null) {
+            folderText.setText("Noch kein Ordner gewählt. Wähle vor der ersten Sicherung einen Ordner, zum Beispiel einen neuen Unterordner in „Downloads“. Dort bleiben deine Kopien auch erhalten, wenn du die App deinstallierst.");
+        } else {
+            String id = DocumentsContract.getTreeDocumentId(u);
+            folderText.setText("Kopien werden gespeichert in:\n" + id.replace("primary:", "Interner Speicher/") + "\nSie bleiben auch nach dem Deinstallieren erhalten.");
+        }
+    }
+
+    private void pickFolder(boolean thenStart) {
+        startAfterPick = thenStart;
+        Intent in = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        in.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        try {
+            in.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload"));
+        } catch (Exception ignored) { }
+        startActivityForResult(in, REQ_FOLDER);
+    }
+
+    /** Kopiert die fertige Kopie in den gewählten Ordner (eigener Unterordner je Kopie). */
+    private void copyToFolder(Store.Site site, Uri tree, Crawler c) throws Exception {
+        android.content.ContentResolver cr = getContentResolver();
+        Uri root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        Uri dir = DocumentsContract.createDocument(cr, root, DocumentsContract.Document.MIME_TYPE_DIR, site.id);
+        if (dir == null) throw new java.io.IOException("Ordner nicht beschreibbar");
+        int[] n = {0};
+        copyDir(cr, site.content(), dir, n, site.files);
+    }
+
+    private void copyDir(android.content.ContentResolver cr, File src, Uri dstDir, int[] n, int total) throws Exception {
+        File[] kids = src.listFiles();
+        if (kids == null) return;
+        for (File k : kids) {
+            if (k.isDirectory()) {
+                Uri sub = DocumentsContract.createDocument(cr, dstDir, DocumentsContract.Document.MIME_TYPE_DIR, k.getName());
+                if (sub != null) copyDir(cr, k, sub, n, total);
+            } else {
+                String name = k.getName();
+                int d = name.lastIndexOf('.');
+                String mime = d > 0 ? android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(d + 1).toLowerCase(Locale.ROOT)) : null;
+                Uri f = DocumentsContract.createDocument(cr, dstDir, mime == null ? "application/octet-stream" : mime, name);
+                if (f == null) continue;
+                try (OutputStream o = cr.openOutputStream(f); java.io.FileInputStream in = new java.io.FileInputStream(k)) {
+                    byte[] buf = new byte[16384];
+                    int r;
+                    while ((r = in.read(buf)) > 0) o.write(buf, 0, r);
+                }
+                n[0]++;
+                if (n[0] % 10 == 0) {
+                    final int done = n[0];
+                    ui.post(() -> runText.setText("Speichere in deinen Ordner … " + done + " von " + total + " Dateien"));
+                }
+            }
+        }
+    }
+
     // ---------- Meine Kopien ----------
 
     private View buildKopien() {
@@ -405,7 +495,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshList() {
-        listBox.removeAllViews();
+        if (listBox.getChildCount() > 1) listBox.removeViews(1, listBox.getChildCount() - 1); // Logo bleibt
         List<Store.Site> sites = Store.list(this);
         DateFormat df = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.GERMANY);
         if (sites.isEmpty()) {
@@ -477,6 +567,22 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_FOLDER) {
+            if (res == RESULT_OK && data != null && data.getData() != null) {
+                Uri t = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(t, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    prefs.edit().putString("folder", t.toString()).apply();
+                } catch (Exception e) {
+                    Toast.makeText(this, "Dieser Ordner kann nicht verwendet werden. Wähle einen Unterordner, zum Beispiel in „Downloads“.", Toast.LENGTH_LONG).show();
+                    startAfterPick = false;
+                }
+                updateFolderText();
+                if (startAfterPick && folderUri() != null) { startAfterPick = false; startCrawl(); }
+            }
+            startAfterPick = false;
+            return;
+        }
         if (req != REQ_SAVE_ZIP || res != RESULT_OK || data == null || data.getData() == null || pendingZipId == null) return;
         final Uri target = data.getData();
         Store.Site found = null;
