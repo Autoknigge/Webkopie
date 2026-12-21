@@ -65,7 +65,9 @@ final class Crawler {
     private final Map<String, String> baseUrls = new HashMap<>(); // lokaler Pfad -> Basis-URL für Umschreiben
     private final List<String> disallow = new ArrayList<>();
     private String startHost;
-    private int files, pages, scanned;
+    private int files, pages, scanned, skippedPageLimit, tooBig, queueLeftBySize;
+    private final Set<String> beyondDepth = new HashSet<>();
+    private boolean sizeStop;
     private long bytes;
     String startLocal;
     String error;
@@ -77,6 +79,17 @@ final class Crawler {
     }
 
     void cancel() { cancel = true; }
+
+    /** Was wegen der Grenzen nicht geladen wurde (null, wenn nichts fehlt). */
+    String limitReport() {
+        if (opt.scanOnly) return null;
+        StringBuilder sb = new StringBuilder();
+        if (skippedPageLimit > 0) sb.append("• Seitenlimit (").append(opt.maxPages).append(") erreicht: mindestens ").append(skippedPageLimit).append(" weitere Seiten wurden nicht geladen.\n");
+        if (sizeStop) sb.append("• Größenlimit (").append(Store.size(opt.maxBytes)).append(") erreicht: Der Abruf wurde gestoppt, noch ").append(queueLeftBySize).append(" Dateien und Seiten warteten.\n");
+        if (tooBig > 0) sb.append("• ").append(tooBig).append(" Datei(en) waren größer als ").append(Store.size(opt.maxFile)).append(" und wurden übersprungen.\n");
+        if (!beyondDepth.isEmpty()) sb.append("• ").append(beyondDepth.size()).append(" Seiten liegen tiefer als ").append(opt.depth).append(" Ebenen und wurden nicht geladen.\n");
+        return sb.length() == 0 ? null : sb.toString().trim();
+    }
     int files() { return files; }
     int pages() { return pages; }
     long bytes() { return bytes; }
@@ -120,8 +133,8 @@ final class Crawler {
             seen.add(first);
             while (!queue.isEmpty() && !cancel) {
                 Item it = queue.poll();
-                if (it.page && (pages >= opt.maxPages || scanned >= opt.maxPages * 4)) continue;
-                if (bytes >= opt.maxBytes) break;
+                if (it.page && (pages >= opt.maxPages || scanned >= opt.maxPages * 4)) { skippedPageLimit++; continue; }
+                if (bytes >= opt.maxBytes) { sizeStop = true; queueLeftBySize = queue.size() + 1; break; }
                 fetchOne(it, queue, seen);
                 try { Thread.sleep(80); } catch (InterruptedException e) { cancel = true; }
             }
@@ -227,6 +240,7 @@ final class Crawler {
         String ext = ext(url);
         if (opt.scanOnly && !it.page) return;
         Fetched f = fetch(url, opt.maxFile);
+        if (f != null && f.code == 413) tooBig++;
         if (f == null || f.code != 200 || f.data == null) {
             if (it.depth == 0 && it.page && startLocal == null) {
                 if (f == null) error = "Keine Verbindung zur Seite oder Zeitüberschreitung.";
@@ -429,7 +443,7 @@ final class Crawler {
         boolean asPage = pageLink && !IMG.contains(ext) && !STY.contains(ext) && !MED.contains(ext) && !DOC.contains(ext);
         if (asPage) {
             if (!same) return;
-            if (it.depth + 1 > opt.depth) return;
+            if (it.depth + 1 > opt.depth) { beyondDepth.add(url); return; }
             if (opt.allowedPages != null && !opt.allowedPages.contains(url)) return;
             seen.add(url);
             queue.add(new Item(url, it.depth + 1, true));

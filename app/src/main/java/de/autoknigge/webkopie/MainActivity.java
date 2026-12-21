@@ -254,9 +254,9 @@ public class MainActivity extends Activity {
         updateFolderText();
 
         LinearLayout s = tile("⚙️ Einstellungen", 1);
-        s.addView(choice("Tiefe (Ebenen)", new String[]{"1", "2", "3", "5"}, new int[]{1, 2, 3, 5}, opt.depth, v -> { opt.depth = v; saveOptions(); }));
-        s.addView(choice("Höchstens Seiten", new String[]{"50", "200", "500", "1000"}, new int[]{50, 200, 500, 1000}, opt.maxPages, v -> { opt.maxPages = v; saveOptions(); }));
-        s.addView(choice("Größenlimit", new String[]{"100 MB", "300 MB", "1 GB", "2 GB"}, new int[]{100, 300, 1000, 2000}, (int) (opt.maxBytes >> 20), v -> { opt.maxBytes = (long) v << 20; saveOptions(); }));
+        s.addView(choice("Tiefe (Ebenen)", new String[]{"1", "2", "3", "5", "10"}, new int[]{1, 2, 3, 5, 10}, opt.depth, v -> { opt.depth = v; saveOptions(); }));
+        s.addView(choice("Höchstens Seiten", new String[]{"200", "1.000", "5.000", "20.000", "∞"}, new int[]{200, 1000, 5000, 20000, 1000000}, opt.maxPages, v -> { opt.maxPages = v; saveOptions(); }));
+        s.addView(choice("Größenlimit gesamt", new String[]{"300 MB", "2 GB", "10 GB", "50 GB", "∞"}, new int[]{300, 2000, 10000, 50000, 1000000}, (int) (opt.maxBytes >> 20), v -> { opt.maxBytes = (long) v << 20; saveOptions(); }));
         s.addView(toggle("Bilder", opt.images, b -> { opt.images = b; saveOptions(); }));
         s.addView(toggle("Stile, Skripte und Schriften", opt.styles, b -> { opt.styles = b; saveOptions(); }));
         s.addView(toggle("Videos", opt.video, b -> { opt.video = b; saveOptions(); }));
@@ -264,7 +264,7 @@ public class MainActivity extends Activity {
         s.addView(toggle("PDF-Dateien", opt.pdf, b -> { opt.pdf = b; saveOptions(); }));
         s.addView(toggle("Office-Dokumente (Word, Excel, PowerPoint, Text)", opt.office, b -> { opt.office = b; saveOptions(); }));
         s.addView(toggle("Archive und Programme (ZIP, RAR, APK)", opt.archives, b -> { opt.archives = b; saveOptions(); }));
-        s.addView(choice("Größte einzelne Datei", new String[]{"5 MB", "20 MB", "60 MB", "200 MB"}, new int[]{5, 20, 60, 200}, (int) (opt.maxFile >> 20), v -> { opt.maxFile = (long) v << 20; saveOptions(); }));
+        s.addView(choice("Größte einzelne Datei", new String[]{"20 MB", "60 MB", "200 MB", "1 GB", "∞"}, new int[]{20, 60, 200, 1000, 100000}, (int) (opt.maxFile >> 20), v -> { opt.maxFile = (long) v << 20; saveOptions(); }));
         s.addView(toggle("Seiten vor dem Download auswählen", prefs.getBoolean("selectPages", false), b -> prefs.edit().putBoolean("selectPages", b).apply()));
         s.addView(toggle("Dateien von fremden Servern", opt.external, b -> { opt.external = b; saveOptions(); }));
         s.addView(toggle("robots.txt beachten", opt.robots, b -> { opt.robots = b; saveOptions(); }));
@@ -553,6 +553,12 @@ public class MainActivity extends Activity {
         if (ok) {
             Toast.makeText(this, (c.cancelled() ? "Abgebrochen, bisher Geladenes gespeichert: " : "Fertig: ") + c.files() + " Dateien", Toast.LENGTH_LONG).show();
             showTab(1);
+            String rep = c.limitReport();
+            if (rep != null) {
+                new AlertDialog.Builder(this).setTitle("Nicht alles geladen")
+                        .setMessage(rep + "\n\nErhöhe die Grenzen unter „Einstellungen“ und sichere noch einmal, wenn du alles brauchst.")
+                        .setPositiveButton("OK", null).show();
+            }
         } else {
             String m = c.error != null ? c.error : (c.cancelled() ? "Abgebrochen." : "Die Seite konnte nicht gesichert werden.");
             new AlertDialog.Builder(this).setTitle("Nicht gesichert").setMessage(m).setPositiveButton("OK", null).show();
