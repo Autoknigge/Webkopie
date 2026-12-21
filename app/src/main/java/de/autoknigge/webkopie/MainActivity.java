@@ -39,7 +39,7 @@ import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
-    private static final int FOREST = 0xFF0C2A1C, GOLD = 0xFFE8C766, CREAM = 0xFFF6F2E8, INK = 0xFF2A2418;
+    private static final int FOREST = 0xFF0C2A1C, GOLD = 0xFFE8C766, CREAM = 0xFF0E3022, INK = 0xFF2A2418;
     private static final int REQ_SAVE_ZIP = 3001, REQ_FOLDER = 3002;
     private static final int[][] TILE = {{0xFFF7E8BD, 0xFFEFD790}, {0xFFDCEBD6, 0xFFBCD8B4}, {0xFFEADCCB, 0xFFD9C1A4}, {0xFFF6D6C9, 0xFFECB7A3}};
 
@@ -334,7 +334,7 @@ public class MainActivity extends Activity {
         n.addView(body("Sichere eigene Seiten oder Seiten, deren Nutzung erlaubt ist. Texte, Bilder und Programme anderer bleiben urheberrechtlich geschützt. Veröffentliche oder verkaufe fremde Inhalte nicht. Die App ruft die Seiten langsam und schonend ab."));
         p.addView(n);
 
-        TextView idea = text("Eine Idee von autoknigge.de", 12, 0xFF6B6350, false);
+        TextView idea = text("Eine Idee von autoknigge.de", 12, 0xFFCFE3D6, false);
         idea.setGravity(Gravity.CENTER);
         idea.setPadding(0, dp(4), 0, dp(8));
         idea.setOnClickListener(v -> openUrl("https://autoknigge.de"));
@@ -1075,7 +1075,7 @@ public class MainActivity extends Activity {
         addRow(c, smallButton("Werbe-Einstellungen", GOLD, v -> Ads.privacyOptions(this)));
         p.addView(c);
         String ver = buildNumber();
-        TextView idea = text("Eine Idee von autoknigge.de · Build " + ver, 12, 0xFF6B6350, false);
+        TextView idea = text("Eine Idee von autoknigge.de · Build " + ver, 12, 0xFFCFE3D6, false);
         idea.setGravity(Gravity.CENTER);
         idea.setPadding(0, dp(4), 0, dp(8));
         idea.setOnClickListener(v -> openUrl("https://autoknigge.de"));
