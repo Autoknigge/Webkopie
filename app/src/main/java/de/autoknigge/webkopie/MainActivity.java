@@ -336,7 +336,7 @@ public class MainActivity extends Activity {
         opt.images = prefs.getBoolean("images", true);
         opt.styles = prefs.getBoolean("styles", true);
         opt.media = prefs.getBoolean("media", false);
-        opt.docs = prefs.getBoolean("docs", false);
+        opt.docs = prefs.getBoolean("docs", true);
         opt.external = prefs.getBoolean("external", true);
         opt.robots = prefs.getBoolean("robots", true);
     }

@@ -8,7 +8,7 @@ final class Options {
     boolean images = true;
     boolean styles = true;    // CSS, Skripte, Schriften
     boolean media = false;    // Video und Audio
-    boolean docs = false;     // PDF, ZIP, Office
+    boolean docs = true;      // PDF, ZIP, Office
     boolean external = true;  // Bilder, Stile usw. von fremden Servern
     boolean robots = true;
 }
