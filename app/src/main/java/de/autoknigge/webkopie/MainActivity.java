@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -101,6 +102,10 @@ public class MainActivity extends Activity {
         setContentView(frame);
         Ads.attach(this, frame);
         ui.postDelayed(() -> Ads.prefetch(this), 3000);
+        cleanupLeftovers();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            ui.postDelayed(() -> requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 77), 4000);
+        }
         showTab(0);
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::confirmExit);
@@ -452,11 +457,28 @@ public class MainActivity extends Activity {
         else runCrawl(url, host, o, tree);
     }
 
+    /** Räumt Reste abgebrochener Läufe auf (Ordner ohne fertige Kopie). */
+    private void cleanupLeftovers() {
+        new Thread(() -> {
+            if (KeepAliveService.active != null) return;
+            File[] dirs = Store.sitesDir(this).listFiles();
+            if (dirs != null) for (File d : dirs) if (!new File(d, "meta.txt").isFile()) Store.deleteTree(d);
+            File scan = new File(getCacheDir(), "scan");
+            if (scan.exists()) Store.deleteTree(scan);
+        }).start();
+    }
+
+    private long lastNote;
+
     private Crawler.Listener progressListener() {
         return (files, pg, bytes, cur) -> {
             long now = System.currentTimeMillis();
             if (now - lastUi < 200) return;
             lastUi = now;
+            if (now - lastNote > 1500) {
+                lastNote = now;
+                KeepAliveService.update(getApplicationContext(), files + " Dateien · " + pg + " Seiten · " + Store.size(bytes));
+            }
             ui.post(() -> runText.setText(files + " Dateien · " + pg + " Seiten · " + Store.size(bytes) + "\n" + cur));
         };
     }
@@ -469,6 +491,8 @@ public class MainActivity extends Activity {
         cancelBtn.setText("Abbrechen und bisher Geladenes behalten");
         Ads.showNative(this, nativeBox);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        KeepAliveService.active = crawler;
+        KeepAliveService.start(getApplicationContext());
     }
 
     /** Schritt 1 (optional): Seiten suchen, ohne etwas zu speichern, und zur Auswahl anzeigen. */
@@ -481,6 +505,7 @@ public class MainActivity extends Activity {
         cancelBtn.setText("Abbrechen");
         new Thread(() -> {
             c.run(url);
+            KeepAliveService.stop(getApplicationContext());
             ui.post(() -> {
                 crawler = null;
                 startBtn.setEnabled(true);
@@ -549,11 +574,15 @@ public class MainActivity extends Activity {
             String warn = null;
             if (ok) {
                 ui.post(() -> runText.setText("Speichere in deinen Ordner …"));
+                KeepAliveService.update(getApplicationContext(), "Speichere in deinen Ordner …");
                 try { copyToFolder(s, tree, c); } catch (Exception e) { warn = "Die Kopie konnte nicht in den gewählten Ordner geschrieben werden. Sie ist nur in der App gespeichert."; }
             }
             if (!ok) Store.deleteTree(dir);
             final boolean okF = ok;
             final String warnF = warn;
+            KeepAliveService.done(getApplicationContext(), ok
+                    ? (c.cancelled() ? "Abgebrochen, " + c.files() + " Dateien gespeichert" : "Fertig: " + c.files() + " Dateien gesichert")
+                    : "Nicht gesichert");
             ui.post(() -> { finishCrawl(c, okF); if (warnF != null) Toast.makeText(this, warnF, Toast.LENGTH_LONG).show(); });
         }).start();
     }
