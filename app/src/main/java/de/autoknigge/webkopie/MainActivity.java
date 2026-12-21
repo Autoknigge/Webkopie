@@ -288,6 +288,13 @@ public class MainActivity extends Activity {
         tp.topMargin = dp(8);
         q.addView(termsField, tp);
         q.addView(choice("Ein Komma bedeutet", new String[]{"UND", "ODER"}, new int[]{1, 0}, prefs.getBoolean("termsAnd", true) ? 1 : 0, v -> prefs.edit().putBoolean("termsAnd", v == 1).apply()));
+        addRow(q, smallButton("ℹ️ So funktionieren die Begriffe", GOLD, v -> new AlertDialog.Builder(this)
+                .setTitle("Suchbegriffe verknüpfen")
+                .setMessage("Du tippst die Begriffe als Ausdruck ein. UND bindet stärker als ODER.\n\n"
+                        + "• Rezept und Kuchen oder Torte heißt (Rezept und Kuchen) oder Torte.\n\n"
+                        + "• \"grüner Tee\" oder Salat behandelt die Wortgruppe in Anführungszeichen als einen Begriff.\n\n"
+                        + "• Statt „und“ und „oder“ gehen auch & und |. Ein Komma wirkt wie UND oder ODER, je nachdem, was du bei „Ein Komma bedeutet“ wählst.")
+                .setPositiveButton("OK", null).show()));
         p.addView(q);
 
         startBtn = goldButton("▶ Sicherung starten", v -> startCrawl());
