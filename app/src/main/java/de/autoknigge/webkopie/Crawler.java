@@ -217,11 +217,21 @@ final class Crawler {
     private void fetchOne(Item it, ArrayDeque<Item> queue, Set<String> seen) {
         String url = it.url;
         if (saved.containsKey(url)) return;
-        if (!allowedByRobots(url)) return;
+        if (!allowedByRobots(url)) {
+            if (it.depth == 0 && it.page && startLocal == null) error = "Die robots.txt der Seite verbietet das Abrufen. Schalte „robots.txt beachten“ aus, wenn du die Seite sichern darfst.";
+            return;
+        }
         String ext = ext(url);
         if (opt.scanOnly && !it.page) return;
         Fetched f = fetch(url, opt.maxFile);
-        if (f == null || f.code != 200 || f.data == null) return;
+        if (f == null || f.code != 200 || f.data == null) {
+            if (it.depth == 0 && it.page && startLocal == null) {
+                if (f == null) error = "Keine Verbindung zur Seite oder Zeitüberschreitung.";
+                else if (f.code == 403 || f.code == 401 || f.code == 429) error = "Die Seite verweigert den Zugriff (Fehler " + f.code + "). Sie blockiert vermutlich Programme, die keine Browser sind.";
+                else error = "Der Server antwortet mit Fehler " + f.code + ".";
+            }
+            return;
+        }
         String finalUrl = clean(f.finalUrl);
         if (saved.containsKey(finalUrl)) { saved.put(url, saved.get(finalUrl)); return; }
         boolean html = f.type.contains("html") || (f.type.isEmpty() && (ext.isEmpty() || PAGE.contains(ext)));
