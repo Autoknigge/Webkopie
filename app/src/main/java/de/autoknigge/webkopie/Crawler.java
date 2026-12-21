@@ -79,6 +79,10 @@ final class Crawler {
     }
 
     void cancel() { cancel = true; }
+    private volatile boolean paused;
+    void pause() { paused = true; }
+    void resume() { paused = false; }
+    boolean isPaused() { return paused; }
 
     /** Was wegen der Grenzen nicht geladen wurde (null, wenn nichts fehlt). */
     String limitReport() {
@@ -133,6 +137,10 @@ final class Crawler {
             queue.add(new Item(first, 0, true));
             seen.add(first);
             while (!queue.isEmpty() && !cancel) {
+                while (paused && !cancel) { // Pause: warten, bis es weitergeht
+                    try { Thread.sleep(250); } catch (InterruptedException e) { cancel = true; }
+                }
+                if (cancel) break;
                 Item it = queue.poll();
                 if (it.page && (pages >= opt.maxPages || scanned >= opt.maxPages * 4)) { skippedPageLimit++; continue; }
                 if (!opt.scanOnly && root.getUsableSpace() < (200L << 20)) { memStop = true; break; }

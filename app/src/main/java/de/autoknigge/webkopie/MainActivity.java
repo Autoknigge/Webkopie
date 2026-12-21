@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
     private final View[] pages = new View[3];
     private LinearLayout listBox;
     private EditText urlField;
-    private Button startBtn, cancelBtn;
+    private Button startBtn, cancelBtn, pauseBtn;
     private LinearLayout runTile;
     private TextView runText;
     private FrameLayout nativeBox;
@@ -318,7 +318,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-1, -2);
         nl.topMargin = dp(8);
         runTile.addView(nativeBox, nl);
-        cancelBtn = smallButton("Abbrechen und bisher Geladenes behalten", 0xFFE9A58F, v -> {
+        cancelBtn = smallButton("Abbrechen", 0xFFE9A58F, v -> {
             if (crawler != null) {
                 crawler.cancel();
                 cancelBtn.setEnabled(false);
@@ -326,7 +326,20 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Wird abgebrochen, bisher Geladenes bleibt erhalten", Toast.LENGTH_SHORT).show();
             }
         });
-        addRow(runTile, cancelBtn);
+        pauseBtn = smallButton("⏸ Pause", GOLD, v -> {
+            if (crawler == null) return;
+            if (crawler.isPaused()) {
+                crawler.resume();
+                pauseBtn.setText("⏸ Pause");
+                KeepAliveService.setPaused(getApplicationContext(), false);
+            } else {
+                crawler.pause();
+                pauseBtn.setText("▶ Weiter");
+                runText.setText("⏸ Pausiert. Mit „Weiter“ geht es dort weiter, wo es aufgehört hat.");
+                KeepAliveService.setPaused(getApplicationContext(), true);
+            }
+        });
+        addRow(runTile, pauseBtn, cancelBtn);
         runTile.setVisibility(View.GONE);
         p.addView(runTile);
 
@@ -481,7 +494,9 @@ public class MainActivity extends Activity {
         runTile.setVisibility(View.VISIBLE);
         runText.setText(message);
         cancelBtn.setEnabled(true);
-        cancelBtn.setText("Abbrechen und bisher Geladenes behalten");
+        cancelBtn.setText("Abbrechen");
+        pauseBtn.setText("⏸ Pause");
+        pauseBtn.setEnabled(true);
         Ads.showNative(this, nativeBox);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         KeepAliveService.active = crawler;

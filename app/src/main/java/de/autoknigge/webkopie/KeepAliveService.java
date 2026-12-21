@@ -13,10 +13,16 @@ import androidx.core.content.ContextCompat;
 
 /** Vordergrunddienst: hält die Sicherung am Leben, auch wenn die App im Hintergrund ist. */
 public class KeepAliveService extends Service {
-    static final String CH_RUN = "run", CH_DONE = "done", ACT_CANCEL = "de.autoknigge.webkopie.CANCEL";
+    static final String CH_RUN = "run", CH_DONE = "done", ACT_CANCEL = "de.autoknigge.webkopie.CANCEL", ACT_TOGGLE = "de.autoknigge.webkopie.TOGGLE";
     static final int ID_RUN = 41, ID_DONE = 42;
     static volatile Crawler active;
     private static volatile boolean running;
+    static volatile boolean paused;
+
+    static void setPaused(Context c, boolean p) {
+        paused = p;
+        update(c, p ? "Pausiert" : "Läuft …");
+    }
 
     static void start(Context c) {
         running = true;
@@ -65,9 +71,13 @@ public class KeepAliveService extends Service {
         PendingIntent cancel = PendingIntent.getService(c, 1,
                 new Intent(c, KeepAliveService.class).setAction(ACT_CANCEL),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent toggle = PendingIntent.getService(c, 2,
+                new Intent(c, KeepAliveService.class).setAction(ACT_TOGGLE),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(c, CH_RUN)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("Webkopie sichert …")
+                .setContentTitle(paused ? "Webkopie pausiert" : "Webkopie sichert …")
+                .addAction(android.R.drawable.ic_media_pause, paused ? "Weiter" : "Pause", toggle)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setOngoing(true)
@@ -79,12 +89,22 @@ public class KeepAliveService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACT_TOGGLE.equals(intent.getAction())) {
+            Crawler c = active;
+            if (c != null) {
+                if (c.isPaused()) c.resume(); else c.pause();
+                paused = c.isPaused();
+            }
+            startForeground(ID_RUN, build(this, paused ? "Pausiert" : "Läuft …"), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            return START_NOT_STICKY;
+        }
         if (intent != null && ACT_CANCEL.equals(intent.getAction())) {
             Crawler c = active;
             if (c != null) c.cancel();
             startForeground(ID_RUN, build(this, "Wird abgebrochen …"), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
             return START_NOT_STICKY;
         }
+        paused = false;
         startForeground(ID_RUN, build(this, "Starte …"), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         return START_NOT_STICKY;
     }
