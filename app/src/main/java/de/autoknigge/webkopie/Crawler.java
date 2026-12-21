@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
 final class Crawler {
     interface Listener { void progress(int files, int pages, long bytes, String current); }
 
-    private static final String UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36 Webkopie/1.0";
+    private static final String UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
     private static final long TEXT_LIMIT = 30L << 20;
     final java.util.List<String[]> found = new java.util.ArrayList<>(); // Ergebnis der Seitensuche: {Adresse, Titel}
     private static final Pattern ATTR = Pattern.compile(
@@ -107,6 +107,8 @@ final class Crawler {
 
     void run(String startUrl) {
         try {
+            // Cookies merken (viele Seiten leiten erst nach dem Setzen eines Cookies weiter)
+            java.net.CookieHandler.setDefault(new java.net.CookieManager(null, java.net.CookiePolicy.ACCEPT_ALL));
             URI u = new URI(startUrl);
             if (u.getHost() == null) { error = "Ungültige Adresse"; return; }
             startHost = host(startUrl);
@@ -176,8 +178,9 @@ final class Crawler {
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(25000);
                 c.setRequestProperty("User-Agent", UA);
-                c.setRequestProperty("Accept", "*/*");
-                c.setRequestProperty("Accept-Language", "de,en;q=0.8");
+                c.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8");
+                c.setRequestProperty("Accept-Language", "de-DE,de;q=0.9,en;q=0.7");
+                c.setRequestProperty("Upgrade-Insecure-Requests", "1");
                 int code = c.getResponseCode();
                 if (code >= 300 && code < 400) {
                     String loc = c.getHeaderField("Location");
