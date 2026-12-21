@@ -27,7 +27,8 @@ final class Crawler {
     interface Listener { void progress(int files, int pages, long bytes, String current); }
 
     private static final String UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36 Webkopie/1.0";
-    private static final long MAX_FILE = 60L << 20;
+    private static final long TEXT_LIMIT = 30L << 20;
+    final java.util.List<String[]> found = new java.util.ArrayList<>(); // Ergebnis der Seitensuche: {Adresse, Titel}
     private static final Pattern ATTR = Pattern.compile(
             "(?i)(\\b(?:href|src|data-src|poster|data)\\s*=\\s*)(\"([^\"]*)\"|'([^']*)')");
     private static final Pattern SRCSET = Pattern.compile("(?i)(\\bsrcset\\s*=\\s*)(\"([^\"]*)\"|'([^']*)')");
@@ -38,8 +39,14 @@ final class Crawler {
 
     private static final Set<String> IMG = set("jpg", "jpeg", "png", "gif", "webp", "svg", "ico", "bmp", "avif");
     private static final Set<String> STY = set("css", "js", "mjs", "woff", "woff2", "ttf", "otf", "eot", "json", "map", "xml", "webmanifest");
+    private static final Set<String> VID = set("mp4", "webm", "mov", "m4v", "mkv");
+    private static final Set<String> AUD = set("mp3", "ogg", "wav", "m4a", "flac", "aac");
     private static final Set<String> MED = set("mp4", "webm", "mov", "m4v", "mkv", "mp3", "ogg", "wav", "m4a", "flac", "aac");
-    private static final Set<String> DOC = set("pdf", "zip", "rar", "7z", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "apk", "exe", "dmg", "gz", "tar", "csv", "txt");
+    private static final Set<String> PDF = set("pdf");
+    private static final Set<String> OFFICE = set("doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "csv", "txt", "rtf");
+    private static final Set<String> ARCH = set("zip", "rar", "7z", "apk", "exe", "dmg", "gz", "tar");
+    private static final Set<String> ZIPPED = set("docx", "xlsx", "pptx", "odt", "ods", "odp");
+    private static final Set<String> DOC = set("pdf", "zip", "rar", "7z", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "apk", "exe", "dmg", "gz", "tar", "csv", "txt", "rtf");
     private static final Set<String> PAGE = set("html", "htm", "php", "asp", "aspx", "jsp", "shtml", "xhtml");
 
     private static Set<String> set(String... a) {
@@ -212,7 +219,8 @@ final class Crawler {
         if (saved.containsKey(url)) return;
         if (!allowedByRobots(url)) return;
         String ext = ext(url);
-        Fetched f = fetch(url, MAX_FILE);
+        if (opt.scanOnly && !it.page) return;
+        Fetched f = fetch(url, opt.maxFile);
         if (f == null || f.code != 200 || f.data == null) return;
         String finalUrl = clean(f.finalUrl);
         if (saved.containsKey(finalUrl)) { saved.put(url, saved.get(finalUrl)); return; }
@@ -220,12 +228,28 @@ final class Crawler {
         boolean css = f.type.contains("text/css") || ext.equals("css");
         if (html && !it.page) return; // Seiten nur über echte Links, nicht über link-/src-Verweise
         if (html) scanned++;
-        if (html && !opt.terms.isEmpty() && it.depth > 0) {
+        if (html && (opt.scanOnly || (!opt.groups.isEmpty() && it.depth > 0))) {
             String pre = new String(f.data, detectCharset(f, true));
-            if (!matches(finalUrl, pre)) { // nicht gespeichert, aber Links weiter verfolgen
+            boolean ok = it.depth == 0 || matches(finalUrl, pre);
+            if (opt.scanOnly) {
+                if (ok) {
+                    pages++;
+                    found.add(new String[]{url, title(pre, finalUrl)});
+                    if (listener != null) listener.progress(files, pages, bytes, finalUrl);
+                }
+                if (startLocal == null) startLocal = "scan";
                 collect(pre, baseFor(pre, finalUrl), true, it, queue, seen, true);
                 return;
             }
+            if (!ok) { // nicht gespeichert, aber Links weiter verfolgen
+                collect(pre, baseFor(pre, finalUrl), true, it, queue, seen, true);
+                return;
+            }
+        }
+        // Dateien: Inhalt prüfen, wenn Suchbegriffe gesetzt sind
+        if (!html && !css && !opt.groups.isEmpty() && (PDF.contains(ext) || OFFICE.contains(ext))) {
+            String content = extractText(ext, f.data);
+            if (!matches(finalUrl, content == null ? "" : content)) return;
         }
         String local = localPath(finalUrl, html);
         File out = new File(root, local);
@@ -261,6 +285,38 @@ final class Crawler {
     }
 
 
+    private static String title(String html, String url) {
+        Matcher m = Pattern.compile("(?is)<title[^>]*>(.*?)</title>").matcher(html);
+        String t = m.find() ? plain(m.group(1)).replaceAll("\\s+", " ").trim() : "";
+        return t.isEmpty() ? url : t;
+    }
+
+    /** Text aus PDF, Office-Dateien (ZIP-basiert) und Textdateien; null, wenn nicht lesbar. */
+    private String extractText(String ext, byte[] data) {
+        if (data.length > TEXT_LIMIT) return null;
+        try {
+            if (PDF.contains(ext)) return opt.extractor == null ? null : opt.extractor.pdf(data);
+            if (ZIPPED.contains(ext)) {
+                StringBuilder sb = new StringBuilder();
+                try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(data))) {
+                    java.util.zip.ZipEntry e;
+                    while ((e = z.getNextEntry()) != null) {
+                        String n = e.getName();
+                        if (!n.endsWith(".xml") || n.contains("theme") || n.contains("styles") || n.contains("rels")) continue;
+                        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                        byte[] buf = new byte[8192];
+                        int r;
+                        while ((r = z.read(buf)) > 0 && bo.size() < 8_000_000) bo.write(buf, 0, r);
+                        sb.append(plain(new String(bo.toByteArray(), StandardCharsets.UTF_8))).append(' ');
+                    }
+                }
+                return sb.toString();
+            }
+            if (ext.equals("txt") || ext.equals("csv") || ext.equals("rtf")) return new String(data, StandardCharsets.UTF_8);
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
     private static String baseFor(String text, String url) {
         Matcher bm = BASE.matcher(text);
         if (bm.find()) {
@@ -276,19 +332,18 @@ final class Crawler {
                 .replace("&nbsp;", " ").replace("&quot;", "\"");
     }
 
-    /** Prüft die Suchbegriffe gegen Adresse (auch dekodiert) und Seitentext. */
+    /** Prüft die Suchbegriffe gegen Adresse (auch dekodiert) und Text: ODER über die Gruppen, UND innerhalb einer Gruppe. */
     private boolean matches(String url, String html) {
-        if (opt.terms.isEmpty()) return true;
+        if (opt.groups.isEmpty()) return true;
         String dec;
         try { dec = java.net.URLDecoder.decode(url.replace("+", "%2B"), "UTF-8"); } catch (Exception e) { dec = url; }
         String hay = (dec + " " + (html.isEmpty() ? "" : plain(html))).toLowerCase(Locale.ROOT);
-        boolean any = false, all = true;
-        for (String t : opt.terms) {
-            boolean has = hay.contains(t);
-            any |= has;
-            all &= has;
+        for (List<String> g : opt.groups) {
+            boolean all = true;
+            for (String t : g) if (!hay.contains(t)) { all = false; break; }
+            if (all) return true;
         }
-        return opt.allTerms ? all : any;
+        return false;
     }
 
     private Charset detectCharset(Fetched f, boolean html) {
@@ -355,25 +410,35 @@ final class Crawler {
         boolean same = host(url).equals(startHost);
         boolean fileKind = DOC.contains(ext) || MED.contains(ext);
         if (anchorsOnly && !pageLink && !fileKind) return;
-        if (fileKind && !opt.terms.isEmpty() && !matches(url, "")) return; // Dateien nur mit passendem Namen
+        if (opt.scanOnly && !asPageCandidate(pageLink, ext)) return;
+        // Medien und Archive lassen sich nicht durchsuchen: nur der Name zählt
+        if ((MED.contains(ext) || ARCH.contains(ext)) && !opt.groups.isEmpty() && !matches(url, "")) return;
         boolean asPage = pageLink && !IMG.contains(ext) && !STY.contains(ext) && !MED.contains(ext) && !DOC.contains(ext);
         if (asPage) {
             if (!same) return;
             if (it.depth + 1 > opt.depth) return;
+            if (opt.allowedPages != null && !opt.allowedPages.contains(url)) return;
             seen.add(url);
             queue.add(new Item(url, it.depth + 1, true));
             return;
         }
         // Dateien: Art prüfen
         if (IMG.contains(ext)) { if (!opt.images) return; }
-        else if (MED.contains(ext)) { if (!opt.media) return; }
-        else if (DOC.contains(ext)) { if (!opt.docs) return; if (!same) return; }
+        else if (VID.contains(ext)) { if (!opt.video) return; }
+        else if (AUD.contains(ext)) { if (!opt.audio) return; }
+        else if (PDF.contains(ext)) { if (!opt.pdf || !same) return; }
+        else if (OFFICE.contains(ext)) { if (!opt.office || !same) return; }
+        else if (ARCH.contains(ext)) { if (!opt.archives || !same) return; }
         else if (STY.contains(ext)) { if (!opt.styles) return; }
         else if (pageLink) { return; }
         else if (!opt.images && !opt.styles) { return; }
         if (!same && !opt.external) return;
         seen.add(url);
         queue.add(new Item(url, it.depth, false));
+    }
+
+    private static boolean asPageCandidate(boolean pageLink, String ext) {
+        return pageLink && !IMG.contains(ext) && !STY.contains(ext) && !MED.contains(ext) && !DOC.contains(ext);
     }
 
     private static String resolve(String base, String raw) {

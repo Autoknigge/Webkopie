@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        TextExtract.init(this);
         prefs = getSharedPreferences("webkopie", MODE_PRIVATE);
         loadOptions();
 
@@ -258,16 +259,21 @@ public class MainActivity extends Activity {
         s.addView(choice("Größenlimit", new String[]{"100 MB", "300 MB", "1 GB", "2 GB"}, new int[]{100, 300, 1000, 2000}, (int) (opt.maxBytes >> 20), v -> { opt.maxBytes = (long) v << 20; saveOptions(); }));
         s.addView(toggle("Bilder", opt.images, b -> { opt.images = b; saveOptions(); }));
         s.addView(toggle("Stile, Skripte und Schriften", opt.styles, b -> { opt.styles = b; saveOptions(); }));
-        s.addView(toggle("Video und Audio", opt.media, b -> { opt.media = b; saveOptions(); }));
-        s.addView(toggle("PDF und Downloads", opt.docs, b -> { opt.docs = b; saveOptions(); }));
+        s.addView(toggle("Videos", opt.video, b -> { opt.video = b; saveOptions(); }));
+        s.addView(toggle("Audio", opt.audio, b -> { opt.audio = b; saveOptions(); }));
+        s.addView(toggle("PDF-Dateien", opt.pdf, b -> { opt.pdf = b; saveOptions(); }));
+        s.addView(toggle("Office-Dokumente (Word, Excel, PowerPoint, Text)", opt.office, b -> { opt.office = b; saveOptions(); }));
+        s.addView(toggle("Archive und Programme (ZIP, RAR, APK)", opt.archives, b -> { opt.archives = b; saveOptions(); }));
+        s.addView(choice("Größte einzelne Datei", new String[]{"5 MB", "20 MB", "60 MB", "200 MB"}, new int[]{5, 20, 60, 200}, (int) (opt.maxFile >> 20), v -> { opt.maxFile = (long) v << 20; saveOptions(); }));
+        s.addView(toggle("Seiten vor dem Download auswählen", prefs.getBoolean("selectPages", false), b -> prefs.edit().putBoolean("selectPages", b).apply()));
         s.addView(toggle("Dateien von fremden Servern", opt.external, b -> { opt.external = b; saveOptions(); }));
         s.addView(toggle("robots.txt beachten", opt.robots, b -> { opt.robots = b; saveOptions(); }));
         p.addView(s);
 
         LinearLayout q = tile("🔎 Suchbegriffe (optional)", 3);
-        q.addView(body("Nur Seiten, in deren Adresse oder Text die Begriffe vorkommen, und Dateien (PDF, Video, Audio, Downloads) mit passendem Namen werden gespeichert. Die Startseite wird immer gesichert. Mehrere Begriffe mit Komma trennen. Leer lassen = alles sichern."));
+        q.addView(body("Gespeichert wird nur, was die Begriffe enthält: Seiten (Adresse oder Text), PDFs und Office-Dateien (Inhalt) sowie Videos, Audio und Archive (Dateiname). Verknüpfe mit „und“ und „oder“, zum Beispiel: Rezept und Kuchen oder Torte. Das heißt (Rezept und Kuchen) oder Torte. Wortgruppen in Anführungszeichen. Die Startseite wird immer gesichert. Gescannte PDFs ohne Text lassen sich nicht durchsuchen. Leer lassen = alles sichern."));
         termsField = new EditText(this);
-        termsField.setHint("z. B. Rezept, Kuchen");
+        termsField.setHint("z. B. Rezept und Kuchen oder Torte");
         termsField.setSingleLine(true);
         termsField.setTextColor(INK);
         termsField.setBackground(gradient(new int[]{0xFFFFFDF6, 0xFFFFFDF6}, 11, 0xFFC9B57A));
@@ -281,7 +287,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
         tp.topMargin = dp(8);
         q.addView(termsField, tp);
-        q.addView(choice("Verknüpfung", new String[]{"Alle Begriffe (UND)", "Mindestens einer (ODER)"}, new int[]{1, 0}, prefs.getBoolean("termsAnd", true) ? 1 : 0, v -> prefs.edit().putBoolean("termsAnd", v == 1).apply()));
+        q.addView(choice("Ein Komma bedeutet", new String[]{"UND", "ODER"}, new int[]{1, 0}, prefs.getBoolean("termsAnd", true) ? 1 : 0, v -> prefs.edit().putBoolean("termsAnd", v == 1).apply()));
         p.addView(q);
 
         startBtn = goldButton("▶ Sicherung starten", v -> startCrawl());
@@ -379,16 +385,20 @@ public class MainActivity extends Activity {
         opt.maxBytes = prefs.getLong("bytes", 300L << 20);
         opt.images = prefs.getBoolean("images", true);
         opt.styles = prefs.getBoolean("styles", true);
-        opt.media = prefs.getBoolean("media", false);
-        opt.docs = prefs.getBoolean("docs", true);
+        opt.video = prefs.getBoolean("video", false);
+        opt.audio = prefs.getBoolean("audio", false);
+        opt.pdf = prefs.getBoolean("pdf", true);
+        opt.office = prefs.getBoolean("office", false);
+        opt.archives = prefs.getBoolean("archives", false);
+        opt.maxFile = prefs.getLong("maxFile", 60L << 20);
         opt.external = prefs.getBoolean("external", true);
         opt.robots = prefs.getBoolean("robots", true);
     }
 
     private void saveOptions() {
         prefs.edit().putInt("depth", opt.depth).putInt("pages", opt.maxPages).putLong("bytes", opt.maxBytes)
-                .putBoolean("images", opt.images).putBoolean("styles", opt.styles).putBoolean("media", opt.media)
-                .putBoolean("docs", opt.docs).putBoolean("external", opt.external).putBoolean("robots", opt.robots).apply();
+                .putBoolean("images", opt.images).putBoolean("styles", opt.styles).putBoolean("video", opt.video).putBoolean("audio", opt.audio).putBoolean("pdf", opt.pdf).putBoolean("office", opt.office).putBoolean("archives", opt.archives).putLong("maxFile", opt.maxFile)
+                .putBoolean("external", opt.external).putBoolean("robots", opt.robots).apply();
     }
 
     private void startCrawl() {
@@ -411,33 +421,101 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Ungültige Adresse", Toast.LENGTH_SHORT).show();
             return;
         }
-        final String id = host.replaceAll("[^A-Za-z0-9.\\-]", "_") + "_" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.GERMANY).format(new Date());
-        final File dir = new File(Store.sitesDir(this), id);
-        final File site = new File(dir, "site");
-        site.mkdirs();
         final Options o = new Options();
-        o.depth = opt.depth; o.maxPages = opt.maxPages; o.maxBytes = opt.maxBytes; o.images = opt.images; o.styles = opt.styles;
-        o.media = opt.media; o.docs = opt.docs; o.external = opt.external; o.robots = opt.robots;
-        for (String t : termsField.getText().toString().split("[,;\\n]")) {
-            String x = t.trim().toLowerCase(Locale.ROOT);
-            if (!x.isEmpty()) o.terms.add(x);
-        }
-        o.allTerms = prefs.getBoolean("termsAnd", true);
+        o.depth = opt.depth; o.maxPages = opt.maxPages; o.maxBytes = opt.maxBytes; o.maxFile = opt.maxFile;
+        o.images = opt.images; o.styles = opt.styles; o.video = opt.video; o.audio = opt.audio; o.pdf = opt.pdf;
+        o.office = opt.office; o.archives = opt.archives; o.external = opt.external; o.robots = opt.robots;
+        o.groups = Options.parse(termsField.getText().toString(), prefs.getBoolean("termsAnd", true));
+        o.extractor = TextExtract::pdf;
+        if (prefs.getBoolean("selectPages", false)) scanPages(url, o, tree);
+        else runCrawl(url, host, o, tree);
+    }
 
-        crawler = new Crawler(site, o, (files, pg, bytes, cur) -> {
+    private Crawler.Listener progressListener() {
+        return (files, pg, bytes, cur) -> {
             long now = System.currentTimeMillis();
             if (now - lastUi < 200) return;
             lastUi = now;
             ui.post(() -> runText.setText(files + " Dateien · " + pg + " Seiten · " + Store.size(bytes) + "\n" + cur));
-        });
-        final Crawler c = crawler;
+        };
+    }
+
+    private void beginRun(String message) {
         startBtn.setEnabled(false);
         runTile.setVisibility(View.VISIBLE);
-        runText.setText("Starte …");
+        runText.setText(message);
         cancelBtn.setEnabled(true);
         cancelBtn.setText("Abbrechen und bisher Geladenes behalten");
         Ads.showNative(this, nativeBox);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    /** Schritt 1 (optional): Seiten suchen, ohne etwas zu speichern, und zur Auswahl anzeigen. */
+    private void scanPages(final String url, final Options o, final Uri tree) {
+        final Options so = new Options();
+        so.depth = o.depth; so.maxPages = o.maxPages; so.robots = o.robots; so.groups = o.groups; so.scanOnly = true;
+        final Crawler c = new Crawler(new File(getCacheDir(), "scan"), so, progressListener());
+        crawler = c;
+        beginRun("Suche Seiten …");
+        cancelBtn.setText("Abbrechen");
+        new Thread(() -> {
+            c.run(url);
+            ui.post(() -> {
+                crawler = null;
+                startBtn.setEnabled(true);
+                runTile.setVisibility(View.GONE);
+                Ads.clearNative(nativeBox);
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                if (c.cancelled()) { Toast.makeText(this, "Abgebrochen", Toast.LENGTH_SHORT).show(); return; }
+                if (c.found.isEmpty()) {
+                    new AlertDialog.Builder(this).setTitle("Nichts gefunden").setMessage(c.error != null ? c.error : "Es wurden keine passenden Seiten gefunden.").setPositiveButton("OK", null).show();
+                    return;
+                }
+                chooseAndRun(url, o, tree, c.found);
+            });
+        }).start();
+    }
+
+    private void chooseAndRun(final String url, final Options o, final Uri tree, final List<String[]> found) {
+        final int n = found.size();
+        final String[] labels = new String[n];
+        final boolean[] on = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            labels[i] = found.get(i)[1] + (found.get(i)[1].equals(found.get(i)[0]) ? "" : "\n" + found.get(i)[0]);
+            on[i] = true;
+        }
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(n + " Seiten gefunden – auswählen")
+                .setMultiChoiceItems(labels, on, (d, which, checked) -> on[which] = checked)
+                .setPositiveButton("Auswahl laden", (d, w) -> {
+                    java.util.Set<String> allowed = new java.util.HashSet<>();
+                    for (int i = 0; i < n; i++) if (on[i]) allowed.add(found.get(i)[0]);
+                    if (allowed.isEmpty()) { Toast.makeText(this, "Keine Seite gewählt", Toast.LENGTH_SHORT).show(); return; }
+                    o.allowedPages = allowed;
+                    String host;
+                    try { host = new java.net.URI(url).getHost(); } catch (Exception e) { host = "seite"; }
+                    runCrawl(url, host, o, tree);
+                })
+                .setNeutralButton("Alle / keine", null)
+                .setNegativeButton("Abbrechen", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            boolean any = false;
+            for (boolean b : on) any |= b;
+            for (int i = 0; i < n; i++) { on[i] = !any; dlg.getListView().setItemChecked(i, !any); }
+        });
+    }
+
+    /** Schritt 2: laden und speichern. */
+    private void runCrawl(final String url, String host, final Options o, final Uri tree) {
+        final String id = host.replaceAll("[^A-Za-z0-9.\\-]", "_") + "_" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.GERMANY).format(new Date());
+        final File dir = new File(Store.sitesDir(this), id);
+        final File site = new File(dir, "site");
+        site.mkdirs();
+        crawler = new Crawler(site, o, progressListener());
+        final Crawler c = crawler;
+        beginRun("Starte …");
         new Thread(() -> {
             c.run(url);
             Store.Site s = new Store.Site();
