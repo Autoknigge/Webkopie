@@ -98,6 +98,7 @@ public class MainActivity extends Activity {
 
         setContentView(frame);
         Ads.attach(this, frame);
+        ui.postDelayed(() -> Ads.prefetch(this), 3000);
         showTab(0);
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::confirmExit);
@@ -278,7 +279,14 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-1, -2);
         nl.topMargin = dp(8);
         runTile.addView(nativeBox, nl);
-        cancelBtn = smallButton("Abbrechen und bisher Geladenes behalten", 0xFFE9A58F, v -> { if (crawler != null) crawler.cancel(); });
+        cancelBtn = smallButton("Abbrechen und bisher Geladenes behalten", 0xFFE9A58F, v -> {
+            if (crawler != null) {
+                crawler.cancel();
+                cancelBtn.setEnabled(false);
+                cancelBtn.setText("Wird abgebrochen …");
+                Toast.makeText(this, "Wird abgebrochen, bisher Geladenes bleibt erhalten", Toast.LENGTH_SHORT).show();
+            }
+        });
         addRow(runTile, cancelBtn);
         runTile.setVisibility(View.GONE);
         p.addView(runTile);
@@ -400,7 +408,9 @@ public class MainActivity extends Activity {
         startBtn.setEnabled(false);
         runTile.setVisibility(View.VISIBLE);
         runText.setText("Starte …");
-        Ads.loadNative(this, nativeBox);
+        cancelBtn.setEnabled(true);
+        cancelBtn.setText("Abbrechen und bisher Geladenes behalten");
+        Ads.showNative(this, nativeBox);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         new Thread(() -> {
             c.run(url);
@@ -505,7 +515,8 @@ public class MainActivity extends Activity {
                 n[0]++;
                 if (n[0] % 10 == 0) {
                     final int done = n[0];
-                    ui.post(() -> runText.setText("Speichere in deinen Ordner … " + done + " von " + total + " Dateien"));
+                    final String fname = name;
+                    ui.post(() -> runText.setText("Speichere in deinen Ordner … " + done + " von " + total + " Dateien\n" + fname));
                 }
             }
         }
@@ -524,31 +535,66 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    private TextView impMsg;
+    private volatile boolean impCancel;
+    private volatile String impSite = "";
+    private long impLast;
+
+    private void impProgress(String file) {
+        long now = System.currentTimeMillis();
+        if (now - impLast < 150) return;
+        impLast = now;
+        final String m = "Lade: " + impSite + "\n" + file;
+        ui.post(() -> { if (impMsg != null && !impCancel) impMsg.setText(m); });
+    }
+
     private void importFolder() {
         final Uri tree = folderUri();
         if (tree == null) {
             Toast.makeText(this, "Bitte zuerst im Reiter „Sichern“ den Speicherordner wählen", Toast.LENGTH_LONG).show();
             return;
         }
-        final AlertDialog dlg = new AlertDialog.Builder(this).setTitle("Aus Ordner laden")
-                .setMessage("Suche Kopien …").setCancelable(false).show();
+        impCancel = false;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(12), dp(20), dp(4));
+        impMsg = body("Suche Kopien im Ordner …");
+        box.addView(impMsg);
+        final FrameLayout adBox = new FrameLayout(this);
+        adBox.setVisibility(View.GONE);
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, -2);
+        al.topMargin = dp(10);
+        box.addView(adBox, al);
+        final AlertDialog dlg = new AlertDialog.Builder(this).setTitle("Aus Ordner laden").setView(box)
+                .setCancelable(false).setNegativeButton("Abbrechen", null).show();
+        dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+            impCancel = true;
+            impMsg.setText("Wird abgebrochen …");
+            v.setEnabled(false);
+            Toast.makeText(this, "Wird abgebrochen", Toast.LENGTH_SHORT).show();
+        });
+        Ads.showNative(this, adBox);
         new Thread(() -> {
             int added = 0, skipped = 0;
             try {
                 java.util.Set<String> have = new java.util.HashSet<>();
                 for (Store.Site s : Store.list(this)) have.add(s.id);
                 for (String[] d : children(tree, DocumentsContract.getTreeDocumentId(tree))) {
+                    if (impCancel) break;
                     if (!DocumentsContract.Document.MIME_TYPE_DIR.equals(d[2])) continue;
                     if (have.contains(d[1])) { skipped++; continue; }
-                    final String name = d[1];
-                    ui.post(() -> dlg.setMessage("Lade " + name + " …"));
-                    if (importSite(tree, d[0], name)) added++;
+                    impSite = d[1];
+                    impProgress("…");
+                    if (importSite(tree, d[0], d[1])) added++;
                 }
             } catch (Exception ignored) { }
-            final int a = added, k = skipped;
+            final int a2 = added, k = skipped;
+            final boolean was = impCancel;
             ui.post(() -> {
                 dlg.dismiss();
-                Toast.makeText(this, a + " Kopie(n) geladen" + (k > 0 ? ", " + k + " schon vorhanden" : ""), Toast.LENGTH_LONG).show();
+                Ads.clearNative(adBox);
+                impMsg = null;
+                Toast.makeText(this, (was ? "Abgebrochen. " : "") + a2 + " Kopie(n) geladen" + (k > 0 ? ", " + k + " schon vorhanden" : ""), Toast.LENGTH_LONG).show();
                 refreshList();
             });
         }).start();
@@ -632,6 +678,8 @@ public class MainActivity extends Activity {
                 sub.mkdirs();
                 importDir(tree, c[0], sub, false);
             } else {
+                if (impCancel) throw new java.io.InterruptedIOException("abgebrochen");
+                impProgress(c[1]);
                 if (top && META.equals(c[1])) continue;
                 try (java.io.InputStream in = getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, c[0]));
                      java.io.FileOutputStream o = new FileOutputStream(new File(dst, c[1]))) {
@@ -641,6 +689,29 @@ public class MainActivity extends Activity {
                 }
             }
         }
+    }
+
+    private void deleteEverywhere(Store.Site site) {
+        final Uri tree = folderUri();
+        Store.deleteTree(site.dir);
+        refreshList();
+        if (tree == null) {
+            Toast.makeText(this, "Aus der App gelöscht. Kein Speicherordner gewählt, dort wurde nichts gelöscht.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Thread(() -> {
+            boolean found = false, ok = false;
+            try {
+                for (String[] d : children(tree, DocumentsContract.getTreeDocumentId(tree))) {
+                    if (site.id.equals(d[1]) && DocumentsContract.Document.MIME_TYPE_DIR.equals(d[2])) {
+                        found = true;
+                        ok = DocumentsContract.deleteDocument(getContentResolver(), DocumentsContract.buildDocumentUriUsingTree(tree, d[0]));
+                    }
+                }
+            } catch (Exception ignored) { }
+            final String msg = ok ? "Aus App und Ordner gelöscht" : (found ? "Im Ordner konnte nicht gelöscht werden" : "Aus der App gelöscht, im Ordner war sie nicht vorhanden");
+            ui.post(() -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show());
+        }).start();
     }
 
     // ---------- Beenden ----------
@@ -692,8 +763,9 @@ public class MainActivity extends Activity {
                     }),
                     smallButton("🗑 Löschen", 0xFFE9A58F, v -> new AlertDialog.Builder(this)
                             .setTitle("Kopie löschen?")
-                            .setMessage(site.title() + " wird von diesem Gerät entfernt.")
-                            .setPositiveButton("Löschen", (d, w) -> { Store.deleteTree(site.dir); refreshList(); })
+                            .setMessage(site.title() + "\n\n„Nur aus der App“ entfernt die Arbeitskopie in der App. Die Dateien in deinem Speicherordner bleiben erhalten und lassen sich über „Aus Ordner laden“ zurückholen.\n\n„Auch aus dem Ordner“ löscht sie endgültig vom Gerät.")
+                            .setPositiveButton("Auch aus dem Ordner", (d, w) -> deleteEverywhere(site))
+                            .setNeutralButton("Nur aus der App", (d, w) -> { Store.deleteTree(site.dir); refreshList(); })
                             .setNegativeButton("Abbrechen", null).show()));
             addRow(t,
                     smallButton("↗ ZIP teilen", GOLD, v -> shareZip(site)),

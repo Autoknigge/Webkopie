@@ -12,6 +12,7 @@ import android.widget.Toast;
 import com.google.android.gms.ads.AdListener;
 import com.google.android.gms.ads.AdLoader;
 import com.google.android.gms.ads.AdRequest;
+import com.google.android.gms.ads.LoadAdError;
 import com.google.android.gms.ads.AdSize;
 import com.google.android.gms.ads.AdView;
 import com.google.android.gms.ads.MobileAds;
@@ -49,30 +50,66 @@ final class Ads {
     }
 
 
-    private static NativeAd currentNative;
+    private static NativeAd currentNative;   // gerade angezeigt
+    private static NativeAd ready;           // vorgeladen für den nächsten Lauf
+    private static boolean loading;
+    private static FrameLayout waitingBox;
+    private static Activity waitingAct;
+    private static final android.os.Handler HANDLER = new android.os.Handler(android.os.Looper.getMainLooper());
 
-    /** Kleine native Anzeige im Fenster (während eines Abrufs). */
-    static void loadNative(Activity a, FrameLayout box) {
+    /** Lädt eine native Anzeige im Voraus, damit sie beim nächsten Lauf sofort bereitsteht. */
+    static void prefetch(Activity a) {
+        if (ready != null || loading) return;
         ConsentInformation info = UserMessagingPlatform.getConsentInformation(a);
         if (!info.canRequestAds()) return;
         if (!started) {
             started = true;
             MobileAds.initialize(a);
         }
+        loading = true;
         AdLoader loader = new AdLoader.Builder(a, a.getString(R.string.ad_native_id))
                 .forNativeAd(ad -> {
+                    loading = false;
                     if (a.isFinishing() || a.isDestroyed()) { ad.destroy(); return; }
-                    clearNative(box);
-                    currentNative = ad;
-                    box.addView(nativeView(a, ad));
-                    box.setVisibility(android.view.View.VISIBLE);
+                    ready = ad;
+                    if (waitingBox != null) deliver(waitingAct, waitingBox);
                 })
-                .withAdListener(new AdListener() { })
+                .withAdListener(new AdListener() {
+                    @Override
+                    public void onAdFailedToLoad(LoadAdError error) { loading = false; }
+                })
                 .build();
         loader.loadAd(new AdRequest.Builder().build());
     }
 
+    /** Zeigt in jedem Lauf eine Anzeige: sofort, wenn eine vorgeladen ist, sonst sobald sie geladen ist (mit Wiederholung). */
+    static void showNative(Activity a, FrameLayout box) {
+        if (ready != null) { deliver(a, box); return; }
+        waitingBox = box;
+        waitingAct = a;
+        prefetch(a);
+        for (int i = 1; i <= 4; i++) {
+            HANDLER.postDelayed(() -> {
+                if (waitingBox == box && ready == null) prefetch(a);
+            }, 4000L * i);
+        }
+    }
+
+    private static void deliver(Activity a, FrameLayout box) {
+        if (ready == null || a.isFinishing() || a.isDestroyed()) return;
+        NativeAd ad = ready;
+        ready = null;
+        waitingBox = null;
+        box.removeAllViews();
+        if (currentNative != null) currentNative.destroy();
+        currentNative = ad;
+        box.addView(nativeView(a, ad));
+        box.setVisibility(android.view.View.VISIBLE);
+        prefetch(a); // nächste Anzeige schon laden
+    }
+
     static void clearNative(FrameLayout box) {
+        if (waitingBox == box) waitingBox = null;
         box.removeAllViews();
         box.setVisibility(android.view.View.GONE);
         if (currentNative != null) { currentNative.destroy(); currentNative = null; }
