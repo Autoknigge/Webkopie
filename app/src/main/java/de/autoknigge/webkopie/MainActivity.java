@@ -708,17 +708,70 @@ public class MainActivity extends Activity {
         ui.post(() -> { if (impMsg != null && !impCancel) impMsg.setText(m); });
     }
 
+    /** Schritt 1: Kopien im Speicherordner suchen und zur Auswahl anzeigen. */
     private void importFolder() {
         final Uri tree = folderUri();
         if (tree == null) {
             Toast.makeText(this, "Bitte zuerst im Reiter „Sichern“ den Speicherordner wählen", Toast.LENGTH_LONG).show();
             return;
         }
+        Toast.makeText(this, "Suche Kopien im Speicherordner …", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final List<String[]> dirs = new java.util.ArrayList<>();
+            try {
+                for (String[] d : children(tree, DocumentsContract.getTreeDocumentId(tree))) {
+                    if (DocumentsContract.Document.MIME_TYPE_DIR.equals(d[2])) dirs.add(d);
+                }
+            } catch (Exception ignored) { }
+            java.util.Collections.sort(dirs, (x, y) -> y[1].compareTo(x[1]));
+            final java.util.Set<String> have = new java.util.HashSet<>();
+            for (Store.Site s : Store.list(this)) have.add(s.id);
+            ui.post(() -> chooseImport(tree, dirs, have));
+        }).start();
+    }
+
+    private void chooseImport(final Uri tree, final List<String[]> dirs, java.util.Set<String> have) {
+        if (dirs.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("Aus Ordner laden")
+                    .setMessage("Im gewählten Speicherordner liegen keine Kopie-Ordner. Wähle im Reiter „Sichern“ den Ordner, in dem die Ordner „seite_datum“ liegen.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        final int n = dirs.size();
+        final String[] labels = new String[n];
+        final boolean[] on = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            boolean in = have.contains(dirs.get(i)[1]);
+            labels[i] = dirs.get(i)[1] + (in ? "\n(schon in der App – ankreuzen zum Ersetzen)" : "");
+            on[i] = !in;
+        }
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(n + " Kopie(n) im Ordner")
+                .setMultiChoiceItems(labels, on, (d, which, checked) -> on[which] = checked)
+                .setPositiveButton("Laden", (d, w) -> {
+                    List<String[]> chosen = new java.util.ArrayList<>();
+                    for (int i = 0; i < n; i++) if (on[i]) chosen.add(dirs.get(i));
+                    if (chosen.isEmpty()) { Toast.makeText(this, "Nichts ausgewählt", Toast.LENGTH_SHORT).show(); return; }
+                    runImport(tree, chosen);
+                })
+                .setNeutralButton("Alle / keine", null)
+                .setNegativeButton("Abbrechen", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            boolean any = false;
+            for (boolean b : on) any |= b;
+            for (int i = 0; i < n; i++) { on[i] = !any; dlg.getListView().setItemChecked(i, !any); }
+        });
+    }
+
+    /** Schritt 2: die gewählten Kopien in die App laden. */
+    private void runImport(final Uri tree, final List<String[]> chosen) {
         impCancel = false;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(12), dp(20), dp(4));
-        impMsg = body("Suche Kopien im Ordner …");
+        impMsg = body("Starte …");
         box.addView(impMsg);
         final FrameLayout adBox = new FrameLayout(this);
         adBox.setVisibility(View.GONE);
@@ -735,31 +788,21 @@ public class MainActivity extends Activity {
         });
         Ads.showNative(this, adBox);
         new Thread(() -> {
-            int added = 0, skipped = 0, failed = 0, dirsSeen = 0;
-            try {
-                java.util.Set<String> have = new java.util.HashSet<>();
-                for (Store.Site s : Store.list(this)) have.add(s.id);
-                for (String[] d : children(tree, DocumentsContract.getTreeDocumentId(tree))) {
-                    if (impCancel) break;
-                    if (!DocumentsContract.Document.MIME_TYPE_DIR.equals(d[2])) continue;
-                    dirsSeen++;
-                    if (have.contains(d[1])) { skipped++; continue; }
-                    impSite = d[1];
-                    impProgress("…");
-                    if (importSite(tree, d[0], d[1])) added++; else failed++;
-                }
-            } catch (Exception ignored) { }
-            final int a2 = added, k = skipped, fl = failed, ds = dirsSeen;
+            int added = 0, failed = 0;
+            for (String[] d : chosen) {
+                if (impCancel) break;
+                impSite = d[1];
+                impProgress("…");
+                if (importSite(tree, d[0], d[1])) added++; else failed++;
+            }
+            final int a2 = added, fl = failed;
             final boolean was = impCancel;
             ui.post(() -> {
                 dlg.dismiss();
                 Ads.clearNative(adBox);
                 impMsg = null;
-                String m = ds == 0
-                        ? "Im gewählten Speicherordner liegen keine Kopie-Ordner. Wähle den Ordner, in dem die Ordner „seite_datum“ liegen."
-                        : (was ? "Abgebrochen. " : "") + a2 + " Kopie(n) geladen"
-                        + (k > 0 ? ", " + k + " sind schon in der App vorhanden" : "")
-                        + (fl > 0 ? ", " + fl + " konnten nicht gelesen werden (keine Startseite oder Zugriff verweigert)" : "");
+                String m = (was ? "Abgebrochen. " : "") + a2 + " Kopie(n) geladen"
+                        + (fl > 0 ? ", " + fl + " konnten nicht gelesen werden (keine Startseite oder Zugriff verweigert)" : "") + ".";
                 new AlertDialog.Builder(this).setTitle("Aus Ordner laden").setMessage(m).setPositiveButton("OK", null).show();
                 refreshList();
             });
@@ -768,6 +811,7 @@ public class MainActivity extends Activity {
 
     private boolean importSite(Uri tree, String docId, String id) {
         File dir = new File(Store.sitesDir(this), id);
+        if (dir.exists()) Store.deleteTree(dir); // vorhandene Kopie wird ersetzt
         File site = new File(dir, "site");
         site.mkdirs();
         try {
