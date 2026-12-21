@@ -68,11 +68,12 @@ public class MainActivity extends Activity {
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.VERTICAL);
-        head.setPadding(dp(18), dp(14), dp(18), dp(10));
-        TextView title = text("🌐 Webkopie", 24, GOLD, true);
-        head.addView(title);
-        TextView sub = text("Webseiten sichern und offline lesen", 13, 0xFFCFE3D6, false);
-        head.addView(sub);
+        head.setPadding(dp(10), dp(8), dp(10), dp(8));
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.drawable.header);
+        logo.setAdjustViewBounds(true);
+        logo.setContentDescription("Webkopie");
+        head.addView(logo, new LinearLayout.LayoutParams(-1, -2));
         frame.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
         tabBar = new LinearLayout(this);
