@@ -8,11 +8,14 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.provider.DocumentsContract;
+import android.os.Build;
 import android.os.Bundle;
+import android.database.Cursor;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
+import android.window.OnBackInvokedDispatcher;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -54,6 +57,7 @@ public class MainActivity extends Activity {
     private Crawler crawler;
     private long lastUi;
     private String pendingZipId;
+    private static final String META = "webkopie-meta.txt";
     private TextView folderText;
     private boolean startAfterPick;
 
@@ -88,6 +92,9 @@ public class MainActivity extends Activity {
         setContentView(frame);
         Ads.attach(this, frame);
         showTab(0);
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::confirmExit);
+        }
     }
 
     // ---------- Bausteine ----------
@@ -456,6 +463,8 @@ public class MainActivity extends Activity {
         Uri root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
         Uri dir = DocumentsContract.createDocument(cr, root, DocumentsContract.Document.MIME_TYPE_DIR, site.id);
         if (dir == null) throw new java.io.IOException("Ordner nicht beschreibbar");
+        Uri meta = DocumentsContract.createDocument(cr, dir, "text/plain", META);
+        if (meta != null) try (OutputStream o = cr.openOutputStream(meta)) { o.write(Store.metaText(site).getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
         int[] n = {0};
         copyDir(cr, site.content(), dir, n, site.files);
     }
@@ -487,6 +496,153 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    // ---------- Aus Ordner laden ----------
+
+    private List<String[]> children(Uri tree, String docId) {
+        List<String[]> out = new java.util.ArrayList<>();
+        Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
+        try (Cursor c = getContentResolver().query(kids, new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE}, null, null, null)) {
+            while (c != null && c.moveToNext()) out.add(new String[]{c.getString(0), c.getString(1), c.getString(2)});
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private void importFolder() {
+        final Uri tree = folderUri();
+        if (tree == null) {
+            Toast.makeText(this, "Bitte zuerst im Reiter „Sichern“ den Speicherordner wählen", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final AlertDialog dlg = new AlertDialog.Builder(this).setTitle("Aus Ordner laden")
+                .setMessage("Suche Kopien …").setCancelable(false).show();
+        new Thread(() -> {
+            int added = 0, skipped = 0;
+            try {
+                java.util.Set<String> have = new java.util.HashSet<>();
+                for (Store.Site s : Store.list(this)) have.add(s.id);
+                for (String[] d : children(tree, DocumentsContract.getTreeDocumentId(tree))) {
+                    if (!DocumentsContract.Document.MIME_TYPE_DIR.equals(d[2])) continue;
+                    if (have.contains(d[1])) { skipped++; continue; }
+                    final String name = d[1];
+                    ui.post(() -> dlg.setMessage("Lade " + name + " …"));
+                    if (importSite(tree, d[0], name)) added++;
+                }
+            } catch (Exception ignored) { }
+            final int a = added, k = skipped;
+            ui.post(() -> {
+                dlg.dismiss();
+                Toast.makeText(this, a + " Kopie(n) geladen" + (k > 0 ? ", " + k + " schon vorhanden" : ""), Toast.LENGTH_LONG).show();
+                refreshList();
+            });
+        }).start();
+    }
+
+    private boolean importSite(Uri tree, String docId, String id) {
+        File dir = new File(Store.sitesDir(this), id);
+        File site = new File(dir, "site");
+        site.mkdirs();
+        try {
+            String metaText = null;
+            for (String[] c : children(tree, docId)) {
+                if (META.equals(c[1])) {
+                    try (java.io.InputStream in = getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, c[0]))) {
+                        metaText = new String(readAll(in), java.nio.charset.StandardCharsets.UTF_8);
+                    }
+                }
+            }
+            importDir(tree, docId, site, true);
+            Store.Site s = new Store.Site();
+            s.id = id; s.dir = dir;
+            if (metaText != null) {
+                for (String line : metaText.split("\n")) {
+                    int i = line.indexOf('=');
+                    if (i < 0) continue;
+                    String k = line.substring(0, i), v = line.substring(i + 1).trim();
+                    if (k.equals("url")) s.url = v;
+                    else if (k.equals("start")) s.start = v;
+                    else if (k.equals("date")) { try { s.date = Long.parseLong(v); } catch (Exception ignored) { } }
+                    else if (k.equals("pages")) { try { s.pages = Integer.parseInt(v); } catch (Exception ignored) { } }
+                }
+            }
+            if (s.start == null || !new File(site, s.start).isFile()) {
+                s.start = new File(site, "index.html").isFile() ? "index.html" : firstHtml(site, site);
+            }
+            if (s.start == null) { Store.deleteTree(dir); return false; }
+            if (s.url == null) {
+                int u = id.lastIndexOf('_');
+                s.url = "https://" + (u > 0 ? id.substring(0, u) : id);
+            }
+            if (s.date == 0) s.date = System.currentTimeMillis();
+            long[] cnt = new long[2];
+            Store.count(site, cnt);
+            s.files = (int) cnt[0]; s.bytes = cnt[1];
+            if (s.pages == 0) s.pages = 1;
+            Store.writeMeta(s);
+            return true;
+        } catch (Exception e) {
+            Store.deleteTree(dir);
+            return false;
+        }
+    }
+
+    private static byte[] readAll(java.io.InputStream in) throws Exception {
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while (in != null && (n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        return bo.toByteArray();
+    }
+
+    private static String firstHtml(File root, File dir) {
+        File[] kids = dir.listFiles();
+        if (kids == null) return null;
+        for (File k : kids) {
+            if (k.isFile() && k.getName().toLowerCase(Locale.ROOT).endsWith(".html")) {
+                return root.toURI().relativize(k.toURI()).getPath();
+            }
+        }
+        for (File k : kids) if (k.isDirectory()) {
+            String r = firstHtml(root, k);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    private void importDir(Uri tree, String docId, File dst, boolean top) throws Exception {
+        for (String[] c : children(tree, docId)) {
+            if (DocumentsContract.Document.MIME_TYPE_DIR.equals(c[2])) {
+                File sub = new File(dst, c[1]);
+                sub.mkdirs();
+                importDir(tree, c[0], sub, false);
+            } else {
+                if (top && META.equals(c[1])) continue;
+                try (java.io.InputStream in = getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, c[0]));
+                     java.io.FileOutputStream o = new FileOutputStream(new File(dst, c[1]))) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while (in != null && (n = in.read(buf)) > 0) o.write(buf, 0, n);
+                }
+            }
+        }
+    }
+
+    // ---------- Beenden ----------
+
+    private void confirmExit() {
+        final boolean running = crawler != null;
+        new AlertDialog.Builder(this)
+                .setTitle("Webkopie beenden?")
+                .setMessage(running ? "Die Sicherung läuft noch. Wenn du beendest, wird sie abgebrochen." : "Die App wird geschlossen. Deine Kopien bleiben gespeichert.")
+                .setPositiveButton("Beenden", (d, w) -> { if (crawler != null) crawler.cancel(); finish(); })
+                .setNegativeButton("Weiter", null)
+                .show();
+    }
+
+    @Override
+    public void onBackPressed() { confirmExit(); }
+
     // ---------- Meine Kopien ----------
 
     private View buildKopien() {
@@ -496,6 +652,10 @@ public class MainActivity extends Activity {
 
     private void refreshList() {
         if (listBox.getChildCount() > 1) listBox.removeViews(1, listBox.getChildCount() - 1); // Logo bleibt
+        LinearLayout imp = tile("📥 Aus Ordner laden", 3);
+        imp.addView(body("Lädt Kopien aus deinem Speicherordner wieder in die App, zum Beispiel nach einer Neuinstallation."));
+        addRow(imp, smallButton("Aus Ordner laden", GOLD, v -> importFolder()));
+        listBox.addView(imp);
         List<Store.Site> sites = Store.list(this);
         DateFormat df = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.GERMANY);
         if (sites.isEmpty()) {

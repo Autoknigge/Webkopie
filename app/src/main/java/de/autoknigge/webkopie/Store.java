@@ -40,14 +40,24 @@ final class Store {
         return d;
     }
 
+    static String metaText(Site s) {
+        return "url=" + s.url + "\nstart=" + s.start + "\ndate=" + s.date + "\nbytes=" + s.bytes
+                + "\nfiles=" + s.files + "\npages=" + s.pages + "\n";
+    }
+
     static void writeMeta(Site s) throws Exception {
         try (Writer w = new OutputStreamWriter(new FileOutputStream(new File(s.dir, "meta.txt")), StandardCharsets.UTF_8)) {
-            w.write("url=" + s.url + "\n");
-            w.write("start=" + s.start + "\n");
-            w.write("date=" + s.date + "\n");
-            w.write("bytes=" + s.bytes + "\n");
-            w.write("files=" + s.files + "\n");
-            w.write("pages=" + s.pages + "\n");
+            w.write(metaText(s));
+        }
+    }
+
+    /** Zählt Dateien und Größe eines Ordners. */
+    static void count(File dir, long[] out) {
+        File[] kids = dir.listFiles();
+        if (kids == null) return;
+        for (File k : kids) {
+            if (k.isDirectory()) count(k, out);
+            else { out[0]++; out[1] += k.length(); }
         }
     }
 
