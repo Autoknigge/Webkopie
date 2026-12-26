@@ -138,16 +138,58 @@ public class MainActivity extends Activity {
         return g;
     }
 
+    // ---- 3D-Kacheln wie im PDF-Profi: gelb, amber, rot, braun, oliv, grün, ocker ----
+    private static final int[][] TILE3D = {
+            {0xFFFFD75F, 0xFFE59B00, 0xFF704E02}, {0xFFFFBD62, 0xFFE17601, 0xFF6D3C05},
+            {0xFFF1836F, 0xFFAE3019, 0xFF551A0F}, {0xFFAA7D5D, 0xFF723E1B, 0xFF381F0F},
+            {0xFF98A853, 0xFF5D710F, 0xFF2E3709}, {0xFF4A7761, 0xFF204632, 0xFF0E2316},
+            {0xFFFFB753, 0xFFD88120, 0xFF914B0B}};
+    private static final int CREAMTEXT = 0xFFEFE6C8;
+    private int tileNr = 0;
+
+    private int ink3d(int idx) {
+        return idx % TILE3D.length < 2 ? 0xFF2A1A06 : 0xFFFFE9A0;
+    }
+
+    private float[] radii(int r) {
+        return new float[]{dp(r), dp(r), dp(r), dp(r), dp(r), dp(r), dp(r), dp(r)};
+    }
+
+    private GradientDrawable shape(GradientDrawable.Orientation o, int[] colors, float[] radii) {
+        GradientDrawable d = new GradientDrawable(o, colors);
+        d.setCornerRadii(radii);
+        return d;
+    }
+
+    /** Glänzende 3D-Fläche: Schatten, Goldrahmen, gewölbte Fläche, Glanzlicht. Innenabstand unten/rechts größer wählen. */
+    private android.graphics.drawable.LayerDrawable face3d(int[] c, boolean gloss) {
+        GradientDrawable shadow = shape(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x99000000, 0x99000000}, radii(18));
+        GradientDrawable rim = shape(GradientDrawable.Orientation.TL_BR, new int[]{0xFFFFF3BD, 0xFFD9A93A, 0xFF4A2E10}, radii(18));
+        GradientDrawable face = shape(GradientDrawable.Orientation.TOP_BOTTOM, c, radii(15));
+        GradientDrawable sheen = shape(GradientDrawable.Orientation.TL_BR, new int[]{0x33FFFFFF, 0x00FFFFFF, 0x33000000}, radii(15));
+        GradientDrawable shine = shape(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x80FFFFFF, 0x05FFFFFF},
+                new float[]{dp(12), dp(12), dp(12), dp(12), dp(26), dp(26), dp(26), dp(26)});
+        android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{shadow, rim, face, sheen, shine});
+        l.setLayerInset(0, dp(3), dp(7), 0, 0);
+        l.setLayerInset(1, 0, 0, dp(3), dp(6));
+        l.setLayerInset(2, dp(3), dp(3), dp(6), dp(9));
+        l.setLayerInset(3, dp(3), dp(3), dp(6), dp(9));
+        l.setLayerInset(4, dp(9), dp(6), dp(12), 0);
+        l.setLayerHeight(4, dp(gloss ? 34 : 18));
+        return l;
+    }
+
     private LinearLayout tile(String emojiTitle, int colorIdx) {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
-        t.setBackground(gradient(TILE[colorIdx % TILE.length], 16, 0xFFD9B650));
-        t.setPadding(dp(14), dp(12), dp(14), dp(12));
+        t.setBackground(face3d(new int[]{0xFF1F5640, 0xFF143C2C, 0xFF0A2018}, false));
+        t.setPadding(dp(17), dp(13), dp(20), dp(19));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(11);
         t.setLayoutParams(lp);
         if (emojiTitle != null) {
-            TextView h = text(emojiTitle, 16, INK, true);
+            TextView h = text(emojiTitle, 16, GOLD, true);
             h.setPadding(0, 0, 0, dp(6));
             t.addView(h);
         }
@@ -182,8 +224,10 @@ public class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setTextSize(15);
         b.setTypeface(null, Typeface.BOLD);
-        b.setTextColor(0xFF1B1400);
-        b.setBackground(gradient(new int[]{GOLD, 0xFFC99A2A}, 14, 0xFF8D6C14));
+        int idx = 0;
+        b.setTextColor(ink3d(idx));
+        b.setBackground(face3d(TILE3D[idx], true));
+        b.setPadding(dp(10), dp(6), dp(14), dp(14));
         b.setOnClickListener(l);
         return b;
     }
@@ -191,14 +235,17 @@ public class MainActivity extends Activity {
     private Button smallButton(String label, int color, View.OnClickListener l) {
         Button b = goldButton(label, l);
         b.setTextSize(13);
-        b.setBackground(gradient(new int[]{color, color}, 12, 0xFF8D6C14));
+        int idx = color == GOLD ? (tileNr++ % TILE3D.length) : 2; // rötliche Knöpfe (Abbrechen, Löschen) bleiben rot
+        b.setTextColor(ink3d(idx));
+        b.setBackground(face3d(TILE3D[idx], true));
+        b.setPadding(dp(8), dp(4), dp(12), dp(12));
         b.setMinHeight(0);
-        b.setMinimumHeight(dp(40));
+        b.setMinimumHeight(dp(46));
         return b;
     }
 
     private TextView body(String s) {
-        TextView t = text(s, 14, 0xFF4D4433, false);
+        TextView t = text(s, 14, CREAMTEXT, false);
         t.setLineSpacing(0, 1.1f);
         return t;
     }
@@ -355,7 +402,7 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(0, dp(4), 0, dp(6));
-        box.addView(text(label, 13, 0xFF4D4433, false));
+        box.addView(text(label, 13, CREAMTEXT, false));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         final TextView[] chips = new TextView[names.length];
@@ -382,15 +429,16 @@ public class MainActivity extends Activity {
     }
 
     private void styleChip(TextView c, boolean on) {
-        int col = on ? GOLD : 0x88FFFFFF;
+        int col = on ? GOLD : 0x33FFFFFF;
         c.setBackground(gradient(new int[]{col, col}, 10, 0xFFC9A53B));
+        c.setTextColor(on ? 0xFF1B1400 : CREAMTEXT);
     }
 
     private View toggle(String label, boolean on, BoolSel sel) {
         Switch sw = new Switch(this);
         sw.setText(label);
         sw.setTextSize(14);
-        sw.setTextColor(INK);
+        sw.setTextColor(CREAMTEXT);
         sw.setChecked(on);
         sw.setPadding(0, dp(6), 0, dp(6));
         sw.setOnCheckedChangeListener((b, checked) -> sel.on(checked));
