@@ -218,29 +218,42 @@ public class MainActivity extends Activity {
         return p;
     }
 
+    // Farbige 3D-Kacheln wie in E-Rechnung und PDF Profi Werkstatt (XML-Zeichnungen mit Goldrahmen, Glanz und Schatten)
+    private static final int[] BTN_TILES = {R.drawable.bg_tile_amber, R.drawable.bg_tile_brown, R.drawable.bg_tile_olive,
+            R.drawable.bg_tile_gruen, R.drawable.bg_tile_ocker};
+    private static final boolean[] BTN_DARK = {true, false, false, false, true};
+    private int btnNr = 0;
+
     private Button goldButton(String label, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
-        b.setTextSize(15);
+        b.setTextSize(16);
         b.setTypeface(null, Typeface.BOLD);
-        int idx = 0;
-        b.setTextColor(ink3d(idx));
-        b.setBackground(face3d(TILE3D[idx], true));
-        b.setPadding(dp(10), dp(6), dp(14), dp(14));
+        b.setTextColor(0xFF2A1B08);
+        b.setBackgroundResource(R.drawable.bg_tile_yellow);
+        b.setStateListAnimator(null);
+        b.setPadding(dp(16), dp(14), dp(18), dp(22));
+        b.setMinHeight(dp(64));
+        b.setMinimumHeight(dp(64));
         b.setOnClickListener(l);
         return b;
     }
 
     private Button smallButton(String label, int color, View.OnClickListener l) {
         Button b = goldButton(label, l);
-        b.setTextSize(13);
-        int idx = color == GOLD ? (tileNr++ % TILE3D.length) : 2; // rötliche Knöpfe (Abbrechen, Löschen) bleiben rot
-        b.setTextColor(ink3d(idx));
-        b.setBackground(face3d(TILE3D[idx], true));
-        b.setPadding(dp(8), dp(4), dp(12), dp(12));
-        b.setMinHeight(0);
-        b.setMinimumHeight(dp(46));
+        b.setTextSize(14);
+        if (color == GOLD) {
+            int k = btnNr++ % BTN_TILES.length;
+            b.setBackgroundResource(BTN_TILES[k]);
+            b.setTextColor(BTN_DARK[k] ? 0xFF2A1B08 : 0xFFF8E7A4);
+        } else { // rötliche Knöpfe (Abbrechen, Löschen) bleiben rot
+            b.setBackgroundResource(R.drawable.bg_tile_red);
+            b.setTextColor(0xFFF8E7A4);
+        }
+        b.setPadding(dp(12), dp(12), dp(14), dp(20));
+        b.setMinHeight(dp(58));
+        b.setMinimumHeight(dp(58));
         return b;
     }
 
