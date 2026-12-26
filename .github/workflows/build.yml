@@ -41,3 +41,9 @@ jobs:
         with:
           name: Webkopie
           path: out/
+      - name: Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete aktuell --yes --cleanup-tag || true
+          gh release create aktuell out/Webkopie.apk out/Webkopie.aab --title "Webkopie" --notes "Aktuelle Version (APK zum Installieren, AAB für Google Play)" --target "${{ github.sha }}"
