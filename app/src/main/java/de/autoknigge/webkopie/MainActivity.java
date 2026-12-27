@@ -283,10 +283,10 @@ public class MainActivity extends Activity {
         tabBar.removeAllViews();
         for (int i = 0; i < 3; i++) {
             final int n = i;
-            TextView t = text(names[i], 14, i == idx ? GOLD : 0xFFCFE3D6, i == idx);
+            TextView t = text(names[i], 14, i == idx ? 0xFF2A1A06 : 0xFFCFE3D6, i == idx);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(0, dp(11), 0, dp(11));
-            if (i == idx) t.setBackground(gradient(new int[]{0xFF1D4A33, 0xFF1D4A33}, 0, 0));
+            t.setPadding(dp(6), dp(8), dp(9), dp(14));
+            if (i == idx) t.setBackground(face3d(TILE3D[0], true));
             t.setOnClickListener(v -> showTab(n));
             tabBar.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
             pages[i].setVisibility(i == idx ? View.VISIBLE : View.GONE);
@@ -425,7 +425,6 @@ public class MainActivity extends Activity {
             final int k = i;
             TextView c = text(names[i], 13, INK, true);
             c.setGravity(Gravity.CENTER);
-            c.setPadding(dp(4), dp(9), dp(4), dp(9));
             chips[i] = c;
             c.setOnClickListener(v -> {
                 for (int j = 0; j < chips.length; j++) styleChip(chips[j], j == k);
@@ -442,9 +441,9 @@ public class MainActivity extends Activity {
     }
 
     private void styleChip(TextView c, boolean on) {
-        int col = on ? GOLD : 0x33FFFFFF;
-        c.setBackground(gradient(new int[]{col, col}, 10, 0xFFC9A53B));
-        c.setTextColor(on ? 0xFF1B1400 : CREAMTEXT);
+        c.setBackground(face3d(on ? TILE3D[0] : new int[]{0xFF2F6A50, 0xFF1D4A33, 0xFF10301F}, on));
+        c.setPadding(dp(4), dp(8), dp(8), dp(15));
+        c.setTextColor(on ? 0xFF2A1A06 : CREAMTEXT);
     }
 
     private View toggle(String label, boolean on, BoolSel sel) {
@@ -454,8 +453,28 @@ public class MainActivity extends Activity {
         sw.setTextColor(CREAMTEXT);
         sw.setChecked(on);
         sw.setPadding(0, dp(6), 0, dp(6));
+        sw.setThumbDrawable(switchPart(true));
+        sw.setTrackDrawable(switchPart(false));
         sw.setOnCheckedChangeListener((b, checked) -> sel.on(checked));
         return sw;
+    }
+
+    /** Schalter in Gold und Dunkelgrün: Knopf rund mit Glanz, Schiene gold (an) oder dunkel mit Goldrand (aus). */
+    private android.graphics.drawable.Drawable switchPart(boolean thumb) {
+        android.graphics.drawable.StateListDrawable sl = new android.graphics.drawable.StateListDrawable();
+        GradientDrawable on = new GradientDrawable(thumb ? GradientDrawable.Orientation.TOP_BOTTOM : GradientDrawable.Orientation.TL_BR,
+                thumb ? new int[]{0xFFFFF3BD, 0xFFE0B040, 0xFF8A5A10} : new int[]{0xFFFFD75F, 0xFFE59B00});
+        GradientDrawable off = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                thumb ? new int[]{0xFFD5DDD6, 0xFF8FA096, 0xFF55655B} : new int[]{0xFF0A2018, 0xFF143C2C});
+        for (GradientDrawable d : new GradientDrawable[]{on, off}) {
+            d.setShape(thumb ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
+            if (!thumb) d.setCornerRadius(dp(14));
+            d.setStroke(dp(2), thumb ? 0xFF4A2E10 : (d == on ? 0xFF9A6A10 : 0xFFC9A53B));
+            if (thumb) d.setSize(dp(26), dp(26)); else d.setSize(dp(52), dp(28));
+        }
+        sl.addState(new int[]{android.R.attr.state_checked}, on);
+        sl.addState(new int[]{}, off);
+        return sl;
     }
 
     private void loadOptions() {
