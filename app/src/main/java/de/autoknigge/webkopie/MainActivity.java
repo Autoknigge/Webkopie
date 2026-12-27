@@ -363,7 +363,7 @@ public class MainActivity extends Activity {
         p.addView(q);
 
         startBtn = goldButton("▶ Sicherung starten", v -> startCrawl());
-        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, dp(52));
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
         bl.bottomMargin = dp(11);
         p.addView(startBtn, bl);
 
